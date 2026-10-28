@@ -1,5 +1,7 @@
 # Today's goal: locally usable capture preview / 今日目标：本机可用
 
+> **历史过程记录（2026-10-28）：**本文保留原日期的目标、审查或交接内容；当前状态、下一步与限制见[本地工作索引](LOCAL_WORK_INDEX.md)。验证细节以未改写的[本地验证原件](LOCAL_VALIDATION.md)为准；此说明不是重新验收。
+
 ## Final closeout scope — 2026-10-07 / 当日最终收尾范围
 
 The user's final instruction is one bounded repair round, tests, Astra acceptance, and a GitHub commit/push. The current delivery gate is the local regression fix: usable Quality and Smoothness presets, interpolation recovery and truthful status, aligned enhancement controls and a stable audio meter. Store/iPad work and another extended subjective gameplay campaign do not hold this closeout open. Historical observations and their missing subjective verdicts below remain historical evidence, not fresh-build certification. Final results are recorded in [LOCAL_VALIDATION.md](LOCAL_VALIDATION.md).

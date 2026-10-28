@@ -133,7 +133,7 @@ Reference material for the capture and rendering approach. No third-party code w
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for build and privacy ground rules, and [CHANGELOG.md](CHANGELOG.md) for release history. A build-only workflow is available for manual runs; it is not triggered on push or pull request.
 
-The [engineering review](docs/REVIEW.md) separates submitted fixes from hardware-dependent work. The [local AI handoff](docs/LOCAL_AI_HANDOFF.md) gives integration, build, failure-injection, and real-device acceptance steps. Source review and Linux tests are not a macOS build or a performance certification.
+See the [local work index](docs/LOCAL_WORK_INDEX.md) for the recorded closeout status, next steps and limits. The [engineering review](docs/REVIEW.md) and [local AI handoff](docs/LOCAL_AI_HANDOFF.md) are historical records; detailed native results remain in [LOCAL_VALIDATION.md](docs/LOCAL_VALIDATION.md). Source review and Linux tests are not a macOS build or a performance certification.
 
 ## License
 

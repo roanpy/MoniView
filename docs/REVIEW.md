@@ -1,5 +1,7 @@
 # Engineering review / 工程审查
 
+> **历史过程记录（2026-10-28）：**本文保留原日期的目标、审查或交接内容；当前状态、下一步与限制见[本地工作索引](LOCAL_WORK_INDEX.md)。验证细节以未改写的[本地验证原件](LOCAL_VALIDATION.md)为准；此说明不是重新验收。
+
 ## Scope and status / 范围与状态
 
 Baseline: `e3b6d63f5f6300b0583ee94671246f3de8386ca2` on `main`. The review read both READMEs, CONTRIBUTING, CHANGELOG and all ten original Swift sources, plus build/localization/performance material. This document describes submitted changes, not a hardware acceptance certificate. PR status and current source are authoritative.
