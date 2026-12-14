@@ -3,4 +3,8 @@
 build/
 DerivedData/
 *.xcuserstate
+xcuserdata/
+*.xcarchive/
+*.dSYM/
+*.xcresult/
 .DS_Store
