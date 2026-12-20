@@ -28,8 +28,8 @@
 
 ## 恢复与原件
 
-- 原件逐路径备份：`/Users/peter/.codex/backups/developer-doc-cleanup-2026-10-28/MoniView/originals/`。
-- 机器可读清单（操作、原路径、去向、修改前后 SHA-256）：`/Users/peter/.codex/backups/developer-doc-cleanup-2026-10-28/MoniView/manifest.json`。
+- 原件逐路径备份保存在本机恢复点目录中，公开副本省略本机路径。
+- 机器可读清单记录操作、原路径、去向及修改前后 SHA-256，保存在本机恢复点目录中。
 - 恢复删除/修改文件：从 originals 下同一路径复制回项目；先比较当前文件，避免覆盖其他 Agent 后续修改。
 - 恢复归档：先恢复原路径，再核对引用；仅在确认没有后续编辑后移除本轮新增的归档目标。
 - 本轮新建文档无旧副本；撤销前先核对清单中的 after_sha256。
