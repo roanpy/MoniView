@@ -64,6 +64,27 @@ let motion = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _
     view.position = (view.position + 5).truncatingRemainder(dividingBy: 540)
     view.display()
 }
+// CaptureManager takes a single startup snapshot. AppKit can return from
+// orderFrontRegardless() before ScreenCaptureKit lists this new window.
+// Wait only for fixture setup, never refresh on behalf of the manager.
+func waitForFixturePublication() {
+    let id = UInt32(window.windowNumber)
+    var published = false
+    let registration = Task { @MainActor in
+        while !Task.isCancelled {
+            let options = try? await MacWindowCapture.availableWindows(excludingBundleID: nil)
+            if options?.contains(where: { $0.id == id }) == true {
+                published = true
+                return
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+    defer { registration.cancel() }
+    waitFor("ScreenCaptureKit lists fixture before startup") { published }
+}
+waitForFixturePublication()
+
 // This binary has its own process-name defaults domain, never dev.moniview.app.
 let testDomain = ProcessInfo.processInfo.processName
 precondition(Bundle.main.bundleIdentifier != "dev.moniview.app", "Use the independent fixture executable")

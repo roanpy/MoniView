@@ -83,6 +83,12 @@ Use `⌘1` for Enhance, `⌘2` for Color, `⌘,` for Settings and `⌘I` for Inf
 
 Use `⌘S` to save a frame, `⌘R` to start or stop recording and `⌘⇧M` to mute monitoring. Double-click the picture or press `⌃⌘F` to toggle full screen. In full screen, idle controls and the pointer hide after three seconds and return on movement.
 
+### Access checks
+
+Open **Settings → Access checks** to review Camera, Microphone and Screen Recording for this copy of MoniView. The view distinguishes optional capabilities from inputs currently in use. Select the relevant input for the first prompt. Use each Settings button to review access, then return to recheck. An unconfirmed screen grant can mean access has never been requested. Use the app icon or Finder link if macOS offers an Add button. Press Escape to return to Capture settings.
+
+Drop a folder into the check area or choose one to test creating and removing a temporary empty file. A successful check sets the starting folder for both save panels until cleared or quit. You still confirm each save. Retest after reconnecting an external volume.
+
 ## Save the current frame
 
 Choose **File > Save Current Frame…** (`⌘S`) to save a PNG named `MoniView-YYYYMMDD-HHmmss.png` by default. The frame and picture settings are captured when you invoke the command, not when you finish choosing the destination. PNG processing and writing run off the capture/render queues; only one save operation is allowed at a time.
@@ -166,7 +172,9 @@ Interpolation overload does not reduce source-frame spatial quality: the selecte
 
 Capture FPS is independent of the content estimate and interpolation Follow. Follow on pairs distinct content timestamps: a 30 FPS game in 60 FPS capture targets 30×2=60. Follow off pairs capture timestamps and may target 60×2=120, including repeated content; this does not provide 120 unique game frames. Input estimation runs independently of drawing and returns unknown for stale/static evidence. Capture choices never automatically decrease under Follow. This is an estimate, not internal game telemetry.
 
-Flow can generate two intermediate phases for low-rate content such as 20 FPS (3×). Integer 3× is not a variable20–30→constant60 resampler. Synthetic fixtures passed 20→60 with both 60 Hz and 120 Hz sampling, 30→60 switch/restart, and the strict 60→120 gate (28/30 windows, 117.70 FPS on the development Mac). The real ScreenCaptureKit window fixture also passed steady, static-resume and source-restart windows at about 20 source + 40 generated frames (three-sample mean 60.23 FPS, P95 25 ms). These are scoped display measurements, not a guarantee for every source or machine. See [current validation](docs/LOCAL_VALIDATION.md), [window-cadence plan](docs/WINDOW_CADENCE_PLAN.md), [processing rules](docs/FRAME_INTERPOLATION.md) and [next beta plan](docs/NEXT_BETA.md). A Mac window can also be selected through ScreenCaptureKit; a fitted-overlay candidate is available for same-display ordinary windows and remains experimental; iPad is not implemented.
+For games with a stable 30 fps cadence in a 60 fps input, try Flow Beta with **Follow content cadence**. The panel can suggest this when the stable content estimate is near half or one third of the capture rate. It never changes the cadence setting automatically. Flow checks fine motion during pans and protects narrow stationary strokes such as reticles. Semi-transparent overlays, cuts and occlusions remain difficult. For timing-sensitive play, try Native enhancement with interpolation off.
+
+Flow can generate two intermediate phases for low-rate content such as 20 FPS (3×). Integer 3× is not a variable20–30→constant60 resampler. In build 133, synthetic fixtures passed 20→60 with both 60 Hz and 120 Hz sampling, 30→60 switch/restart, and the strict 60→120 gate (28/30 windows, 117.70 FPS on the development Mac). The real ScreenCaptureKit window fixture also passed steady, static-resume and source-restart windows at about 20 source + 40 generated frames (three-sample mean 60.23 FPS, P95 25 ms). These are scoped display measurements, not a guarantee for every source or machine. See [current validation](docs/LOCAL_VALIDATION.md), [window-cadence plan](docs/WINDOW_CADENCE_PLAN.md), [processing rules](docs/FRAME_INTERPOLATION.md) and [next beta plan](docs/NEXT_BETA.md). A Mac window can also be selected through ScreenCaptureKit; a fitted-overlay candidate is available for same-display ordinary windows and remains experimental; iPad is not implemented.
 
 ### Fitted local window preview (experimental)
 

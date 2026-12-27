@@ -28,6 +28,7 @@ struct SaveFrameCommands: Commands {
                 showError(error)
             case .success(let data):
                 let panel = NSSavePanel()
+                if let folder = SaveFolder.shared.url { panel.directoryURL = folder }
                 let formatter = DateFormatter()
                 formatter.locale = Locale(identifier: "en_US_POSIX")
                 formatter.calendar = Calendar(identifier: .gregorian)

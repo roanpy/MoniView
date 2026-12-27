@@ -393,7 +393,7 @@ struct MainView: View {
     }
 
     private func panelButton(_ kind: PanelKind, icon: String, title: String, label: String, key: Character) -> some View {
-        let selected = controls.panel == kind
+        let selected = controls.panel == kind || (kind == .settings && controls.panel == .access)
         return Button {
             controls.toggle(kind)
             revealFullscreenControls()
@@ -415,6 +415,11 @@ struct MainView: View {
                 panelHeading("画质增强", subtitle: "实时预览处理", icon: "sparkles.tv")
             case .color:
                 panelHeading("色彩调节", subtitle: L10n.format("当前：%@ · %@", L10n.text(capture.selectedColorPreset ?? "自定义"), L10n.text(capture.recordIncludesPicture ? "预览与录制" : "仅预览")), icon: "circle.lefthalf.filled")
+            case .access:
+                Button { controls.panel = .settings } label: {
+                    Image(systemName: "chevron.left").frame(width: 28, height: 30)
+                }.buttonStyle(.plain).accessibilityLabel("返回采集设置")
+                panelHeading("权限与检查", subtitle: "隐私与安全性", icon: "lock.shield")
             case .settings:
                 panelHeading("采集设置", subtitle: capture.sourceKind == .macWindow ? "选择本机窗口并设置预览" : "按采集卡支持的格式显示", icon: "gearshape")
                 sourceRefreshButton
@@ -440,6 +445,7 @@ struct MainView: View {
         case .clarity: clarityPanel
         case .color: colorPanel
         case .settings: settingsPanel
+        case .access: AccessPanel()
         }
     }
 
@@ -757,6 +763,21 @@ struct MainView: View {
                 }
                 .buttonStyle(.plain).help("显示器设置…").accessibilityLabel("显示器设置…")
             }
+            if capture.isRunning && !capture.picture.skipsExactDuplicateInterpolation {
+                HStack(spacing: 6) {
+                    if let fps = capture.stableContentFPS,
+                       GameMotionHint.shouldSuggestFollow(follow: false, measured: capture.measuredFPS, content: fps) {
+                        Text(L10n.format("内容约 %d FPS，采集含重复帧。", Int(fps.rounded())))
+                        Spacer(minLength: 0)
+                        Button("按内容插帧") { capture.picture.skipsExactDuplicateInterpolation = true }
+                            .buttonStyle(.link)
+                    } else {
+                        Text("按采集节奏插帧，重复画面也会参与。")
+                    }
+                }
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.85).frame(height: 18)
+            }
             if capture.isRunning && capture.interpolationBudgetMS > 0 {
                 Text(L10n.format("插帧预算 %.0f%% · %.1f ms", capture.interpolationCostMS / capture.interpolationBudgetMS * 100, capture.interpolationCostMS))
                     .foregroundStyle(capture.interpolationCostMS > capture.interpolationBudgetMS ? Color.orange : Color(hex: 0xb5aaa0))
@@ -799,10 +820,7 @@ struct MainView: View {
     }
 
     private func openAccessSettings() {
-        let pane = capture.sourceKind == .macWindow ? "Privacy_ScreenCapture" : "Privacy_Camera"
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane) {
-            NSWorkspace.shared.open(url)
-        }
+        (capture.sourceKind == .macWindow ? PrivacyPane.screen : PrivacyPane.camera).open()
     }
 
     private var windowPicker: some View {
@@ -959,10 +977,28 @@ struct MainView: View {
                     selection: Binding(get: { capture.selectedAudioID }, set: { capture.selectAudioDevice(id: $0, persist: true) }),
                     choices: [PickerChoice(value: Optional<String>.none, title: L10n.text("关闭音频输入"))] + capture.audioOptions.map { PickerChoice(value: Optional($0.id), title: $0.name) })
                     .disabled(capture.isRecording)
+                if capture.audioStatus == "需要麦克风权限" {
+                    Button("打开麦克风设置") { PrivacyPane.microphone.open() }.buttonStyle(.link)
+                }
                 audioMonitoringControls
             }
             .padding(12)
             .background(Color.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 12))
+
+            Button {
+                controls.panel = .access
+            } label: {
+                HStack {
+                    Label("权限与检查", systemImage: "lock.shield")
+                    Spacer()
+                    if capture.permissionDenied || capture.windowAccessDenied || capture.audioStatus == "需要麦克风权限" {
+                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                    }
+                    Image(systemName: "chevron.right")
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 12).frame(minHeight: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain)
 
             DisclosureGroup {
                 VStack(spacing: 14) {
@@ -1237,6 +1273,7 @@ struct MainView: View {
         choosingRecordingURL = true
 
         let panel = NSSavePanel()
+        if let folder = SaveFolder.shared.url { panel.directoryURL = folder }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         panel.nameFieldStringValue = "MoniView-\(formatter.string(from: .now)).mov"

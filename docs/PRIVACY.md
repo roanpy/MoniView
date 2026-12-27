@@ -1,6 +1,6 @@
 # Privacy / 隐私说明
 
-Updated: 2026-10-08. Applies to the current source code; a distribution build must be checked against this policy before submission. / 更新于 2026-10-08；适用于当前代码，提交前仍需核对实际发行包。
+Updated: 2026-12-27. Applies to the current source code; a distribution build must be checked against this policy before submission. / 更新于 2026-12-27；适用于当前代码，提交前仍需核对实际发行包。
 
 ## English
 
@@ -15,6 +15,8 @@ MoniView processes video and audio locally. It has no account system, advertisin
 macOS permission names also apply to capture cards. Permission can be changed in System Settings → Privacy & Security. Refresh devices/windows afterwards; macOS may require restarting the app. No capture device is needed to read the offline Getting Started guide in the Help menu.
 
 ### Local storage
+
+- Access checks read system authorization states locally. Only a folder you select or drop is tested. MoniView attempts to create and remove one uniquely named empty file there, without enumerating the folder. The app holds the starting directory in memory for this session only. System save dialogs can remember recent locations independently.
 
 - Recordings and PNG snapshots are written to the location you choose in the system save panel. Captured pixels/audio are otherwise processed in memory.
 - Settings include picture preferences and device identifiers used to restore an input and its format. These identifiers stay in local user defaults; MoniView does not send them to the developer.
@@ -40,6 +42,8 @@ MoniView 在本机处理音视频，没有账号系统、广告、分析、遥�
 系统的摄像头／麦克风权限名称也适用于采集卡。可在系统设置 → 隐私与安全性中修改权限，之后刷新设备／窗口；系统可能要求重启应用。帮助菜单中的离线使用指南无需连接采集卡。
 
 ### 本机存储
+
+- 权限检查在本机读取系统授权状态。只检测主动选择或拖入的目录，尝试创建并删除一个唯一命名的空文件，不列出文件夹内容。应用仅在本次运行期间记住保存起点。系统保存面板可能独立记忆最近位置。
 
 - 录制和 PNG 截图保存到系统保存面板选定的位置；未请求保存时，捕获的像素与音频在内存中处理。
 - 设置包括画面偏好，以及恢复输入与格式所需的设备标识。设备标识保存在本机用户偏好中，不发送给开发者。

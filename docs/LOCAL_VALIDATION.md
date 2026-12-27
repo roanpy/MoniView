@@ -1,5 +1,21 @@
 # Native validation / 原生验证记录
 
+## Build 135 · 2026-12-27 · Game interpolation and access checks / 游戏插帧与权限检查
+
+Local release candidate on Apple M5 Max, 120 Hz. Release build and local signature verification passed. No capture card was connected. / 本地候选包已通过发布构建和本地签名校验，未接采集卡。
+
+| Check / 检查 | Observed result / 实测结果 |
+|---|---|
+| Flow Beta · GPU | 299/299 image checks. On a synthetic 36 px pan with a fixed reticle and bar, mean absolute RGB error on the overlay fell from 21.57–22.53 to 0.24–0.52 at phases ⅓, ½ and ⅔. / 合成平移中固定准星和血条的三相位误差均下降，不能据此推断实机游戏画质。 |
+| 30→60 · Follow on / 跟随开 | 1080p60 synthetic input with repeated frames. 7/7 windows, 209 complete pairs, 30.00 source + 30.00 generated FPS, interval P95 25 ms. Full-quality midpoint check passed. / 合成重复帧输入，稳态全质量中间帧检查通过。 |
+| 20→60 · ScreenCaptureKit | Real AppKit test window, 3× Flow. Steady output 59.90, 60.12 and 60.13 FPS, mean 60.05 FPS, interval P95 25 ms. Static/resume and source restart passed. / 真实测试窗口三倍插帧通过静止恢复和来源重启检查。 |
+| 60→120 · Follow off / 跟随关 | 1080p60 synthetic input, 28/30 strict windows. Mean 59.63 source + 59.30 generated = 118.93 FPS. Interval P95 8.33 ms. Adaptive lower-cost processing observed on generated frames. / 合成输入，两个采样窗口未达标，生成帧触发过自适应降耗。 |
+| Access / 权限 | Isolated English and Simplified Chinese app copies passed folder selection, writable check, retest, clear and Esc back. No probe files remained. 47 control checks and 338 localized keys per language passed. / 中英文隔离副本均通过选目录、可写、复测、清除和返回。未修改系统授权，未验收拖入系统设置。 |
+
+The synthetic display tests used a 1512 × 850 pt window, low latency, forced Flow, MetalFX screen target and strength 0.60. The three display fixtures ran serially after compilation with the same acceptance thresholds. Earlier runs under heavy load missed all three gates (30→60 fell back to cheaper midpoints, the window sample reached 48.97 FPS, and 60→120 averaged 84.43 FPS with 0/30 strict windows). Sustained performance depends on available resources. / 大窗口合成测试使用低延迟、强制光流、MetalFX 匹配屏幕和 0.60 强度。早先高负载下三项均未达标，预编译后按原门槛串行复测通过。不能保证持续满帧。
+
+The no-card recording fixture stopped once during window selection, then passed unchanged. It now waits for ScreenCaptureKit to publish the test window before manager startup. Both subsequent video-only runs passed H.264 inspection, rapid source changes and a second recording without opening a camera. / 无卡录制测试曾在选窗时中断，原样复跑通过。补上测试窗口就绪检查后，连续两次通过纯视频录制、快速切换和再次录制。外部音频、HDMI 和操作延迟仍需实机验证。
+
 ## Window sampling versus content cadence — 2026-10-22–23 / 窗口采样与内容节奏
 
 Baseline `ad3b604` (installed build 132); implementation by DeepSeek V4.1, independent review and runtime acceptance by the main agent. No capture card was connected. See the [bounded implementation plan and Apple references](WINDOW_CADENCE_PLAN.md). / 基线为 `ad3b604`（已安装132版）；DeepSeek V4.1实施，主代理独立审阅并运行验收。未连接采集卡；范围及Apple官方依据见[实施计划](WINDOW_CADENCE_PLAN.md)。

@@ -924,6 +924,10 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             // Re-read authorization so granting access in System Settings takes effect without a relaunch.
             self?.refreshDevices(force: false)
+            if let self, self.sourceKind == .macWindow, self.windowAccessDenied,
+               !self.isRecording, CGPreflightScreenCaptureAccess() {
+                self.refreshMacWindows()
+            }
         })
         configureInterpolationCapabilities(supportedInterpolationQualities)
         startStatsTimer()

@@ -223,6 +223,26 @@ final class FlowBlendInterpolator {
             SearchResult fine = searchLevel(source0, target0, fineCenter,
                                              middle.displacement * 2, 2);
 
+            // Small, repeating textures can alias on the 1/16 level. Recheck
+            // common camera pans at 1/4 resolution when the fine match is poor.
+            if (fine.best > 0.008f && fine.best < 0.16f) {
+                SearchResult pan = fine;
+                float limit = fine.best * 0.70f;
+                for (int i = -15; i <= 15; ++i) {
+                    for (int axis = 0; axis < 2; ++axis) {
+                        int2 offset = axis == 0 ? int2(i, 0) : int2(0, i);
+                        float cost = patchCost(source0, target0, fineCenter, offset);
+                        if (cost < pan.best) {
+                            pan.second = pan.best;
+                            pan.best = cost;
+                            pan.displacement = offset;
+                        } else if (any(offset != pan.displacement)) {
+                            pan.second = min(pan.second, cost);
+                        }
+                    }
+                }
+                if (pan.best < limit) fine = pan;
+            }
             float left = patchCost(source0, target0, fineCenter,
                                    fine.displacement + int2(-1, 0));
             float right = patchCost(source0, target0, fineCenter,
@@ -243,7 +263,8 @@ final class FlowBlendInterpolator {
             float textureConfidence = smoothstep(0.00005f, 0.008f, variance);
             float uniqueness = smoothstep(0.0002f, 0.012f, max(0.0f, fine.second - fine.best));
             float residualConfidence = 1.0f - smoothstep(0.04f, 0.16f, fine.best);
-            float rangeConfidence = (abs(coarse.displacement.x) < 4 && abs(coarse.displacement.y) < 4) ? 1.0f : 0.0f;
+            float rangeConfidence = (abs(coarse.displacement.x) < 4 && abs(coarse.displacement.y) < 4) ||
+                (fine.best < 0.005f && max(abs(fine.displacement.x), abs(fine.displacement.y)) < 15) ? 1.0f : 0.0f;
             float confidence = residualConfidence * max(textureConfidence, uniqueness) * rangeConfidence;
             float2 fullResolution = (float2(fine.displacement) + float2(subX, subY)) * 4.0f;
             flow.write(float4(fullResolution, confidence, fine.best), gid);
@@ -266,9 +287,13 @@ final class FlowBlendInterpolator {
             if (blend >= 1.0f) { output.write(b, gid); return; }
 
             float4 forward = forwardFlow.sample(linearSampler, uv);
+            // A destination pixel may sit on the wrong side of a moving edge.
+            // Refine from its projected origin only when that match is stronger.
+            float2 originUV = uv - forward.xy * (blend / dimensions);
+            float4 origin = forwardFlow.sample(linearSampler, originUV);
+            forward = mix(forward, origin, smoothstep(0.0f, 0.5f, origin.z - forward.z));
             float2 currentUV = uv + forward.xy * ((1.0f - blend) / dimensions);
-            // Reverse flow is defined at the full correspondence in the current frame;
-            // its lookup must not move with the intermediate output's blend phase.
+            // Check the complete motion vector against the reverse field.
             float2 currentFlowUV = uv + forward.xy / dimensions;
             float4 backward = backwardFlow.sample(linearSampler, currentFlowUV);
             float consistency = 1.0f - smoothstep(2.0f, 9.0f, length(forward.xy + backward.xy));
@@ -288,6 +313,33 @@ final class FlowBlendInterpolator {
             float4 warpedPrevious = previous.sample(linearSampler, previousUV);
             float4 warpedCurrent = current.sample(linearSampler, currentUV);
             float4 warped = mix(warpedPrevious, warpedCurrent, blend);
+            // A pan can drag a thin fixed reticle or a health bar with the scene.
+            // Test both endpoints for the same narrow, high-contrast stroke.
+            // Matching center pixels alone would pin repeated moving textures.
+            float3 delta = abs(a.rgb - b.rgb);
+            float change = max(delta.r, max(delta.g, delta.b));
+            // When the compensated samples agree more closely than a dissolve,
+            // trust their shared detail, but only for consistent bidirectional flow.
+            float3 residual = abs(warpedPrevious.rgb - warpedCurrent.rgb);
+            float gain = change - max(residual.r, max(residual.g, residual.b));
+            confidence += (1.0f - confidence) * smoothstep(0.015f, 0.10f, gain)
+                        * consistency * boundaryConfidence * min(forward.z, backward.z);
+            if (change < 0.04f && confidence > 0.0f && dot(forward.xy, forward.xy) > 1.0f) {
+                float stroke = 0.0f;
+                for (int axis = 0; axis < 2; ++axis) {
+                    float2 d = (axis == 0 ? float2(3.0f, 0.0f) : float2(0.0f, 3.0f)) / dimensions;
+                    float3 left = a.rgb - previous.sample(linearSampler, uv - d).rgb;
+                    float3 right = a.rgb - previous.sample(linearSampler, uv + d).rgb;
+                    float3 leftB = b.rgb - current.sample(linearSampler, uv - d).rgb;
+                    float3 rightB = b.rgb - current.sample(linearSampler, uv + d).rgb;
+                    float3 ridge = min(min(left, right), min(leftB, rightB));
+                    float3 trough = min(min(-left, -right), min(-leftB, -rightB));
+                    float3 contrast = max(ridge, trough);
+                    stroke = max(stroke, max(contrast.r, max(contrast.g, contrast.b)));
+                }
+                confidence *= 1.0f - smoothstep(0.045f, 0.11f, stroke)
+                                  * (1.0f - smoothstep(0.01f, 0.04f, change));
+            }
             output.write(mix(mix(a, b, blend), warped, confidence), gid);
         }
         """#

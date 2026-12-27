@@ -64,6 +64,7 @@ private final class FlowBlendSuite {
         print("GPU device: \(device.name)")
         print("Image checks: asymmetric non-gray RGB, 420v matrix/transfer/chroma, CI transforms, requested size, endpoints and motion.")
         checkStaticImages()
+        checkGameOverlay()
         for matrix in [VideoMatrix.rec709, .rec601, .rec2020] {
             checkMotion(name: "420v \(matrix) horizontal +48", matrix: matrix, dx: 48, dy: 0)
         }
@@ -86,6 +87,51 @@ private final class FlowBlendSuite {
         print("Performance is reported separately; no universal 4 ms pass/fail gate.")
         if !failures.isEmpty { fail(failures.joined(separator: "; ")) }
         exit(0)
+    }
+
+    // A thin crosshair and a colored health bar remain fixed during a camera pan.
+    private func checkGameOverlay() {
+        let width = 640, height = 384
+        interpolator.prepare(width: width, height: height)
+        func overlay(_ x: Int, _ y: Int) -> Bool {
+            (abs(x - 320) <= 1 && abs(y - 188) <= 15) ||
+            (abs(x - 320) <= 15 && abs(y - 188) <= 1) ||
+            ((258...384).contains(x) && (143...144).contains(y))
+        }
+        func frame(_ shift: Int) -> CVPixelBuffer {
+            var bytes = Self.movingChart(width: width, height: height, blockX: 192 + shift, blockY: 80, blockSize: 256)
+            for y in 143...203 {
+                for x in 258...384 where overlay(x, y) {
+                    let i = (y * width + x) * 4
+                    bytes[i] = y < 150 ? 10 : 255
+                    bytes[i + 1] = 255
+                    bytes[i + 2] = y < 150 ? 10 : 255
+                }
+            }
+            return Self.makeBGRA(width: width, height: height, bytes: bytes, colorSpace: colorSpace)
+        }
+        let a = frame(0), b = frame(36)
+        let previous = CIImage(cvPixelBuffer: a), current = CIImage(cvPixelBuffer: b)
+        for shift in [12, 18, 24] {
+            let actual = interpolate(previous: previous, current: current, previousBuffer: a, currentBuffer: b,
+                                     blend: Float(shift) / 36, width: width, height: height)
+            let ideal = renderReference(CIImage(cvPixelBuffer: frame(shift)), width: width, height: height)
+            var error = [0, 0], samples = [0, 0]
+            for y in 120...224 {
+                for x in 250...390 {
+                    let i = ((height - 1 - y) * width + x) * 4
+                    let group = overlay(x, y) ? 0 : 1
+                    for c in 0..<3 {
+                        error[group] += abs(Int(actual[i + c]) - Int(ideal[i + c]))
+                        samples[group] += 1
+                    }
+                }
+            }
+            let hud = Double(error[0]) / Double(samples[0])
+            let background = Double(error[1]) / Double(samples[1])
+            check(hud <= 2 && background < 28, "fixed game overlay phase \(shift)/36",
+                  String(format: "HUD MAE %.3f, moving background MAE %.3f codes", hud, background))
+        }
     }
 
     private func checkStaticImages() {

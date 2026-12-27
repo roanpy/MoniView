@@ -10,6 +10,27 @@ struct PreviewControlsTests {
         checks += 1
     }
 
+    static func checkFolderProbe() {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: folder) }
+            let original = folder.appendingPathComponent("keep.txt")
+            let bytes = Data("untouched".utf8)
+            try bytes.write(to: original)
+            check(FolderCheck.probe(original) == .invalid, "Reject ordinary files")
+            check(FolderCheck.probe(URL(string: "https://example.invalid")!) == .invalid, "Reject remote URLs")
+            check(FolderCheck.probe(folder.appendingPathComponent("missing")) == .inaccessible, "Reject missing path")
+            check(FolderCheck.probe(folder) == .writable, "Verify write and cleanup")
+            check(try fm.contentsOfDirectory(atPath: folder.path) == ["keep.txt"], "Leave no check file")
+            check(try Data(contentsOf: original) == bytes, "Preserve existing data")
+            let package = folder.appendingPathComponent("Demo.app")
+            try fm.createDirectory(at: package, withIntermediateDirectories: false)
+            check(FolderCheck.probe(package) == .invalid, "Never write inside an app bundle")
+        } catch { fatalError("Folder fixture failed: \(error)") }
+    }
+
     static func main() {
         var controls = PreviewControls()
         check(!controls.dismiss(), "No overlay consumes Escape")
@@ -23,6 +44,26 @@ struct PreviewControlsTests {
         controls.toggle(.color)
         controls.toggle(.color)
         check(controls.panel == nil, "Same control toggles closed")
+
+        controls.toggle(.settings)
+        controls.panel = .access
+        check(controls.dismiss() && controls.panel == .settings, "Escape returns from access checks")
+        controls.panel = .access
+        controls.toggle(.settings)
+        check(controls.panel == nil, "Settings toggles its subpage closed")
+        check(AccessState(.notDetermined) == .unrequested && AccessState(.denied) == .blocked,
+              "Do not confuse first access with denial")
+        check(AccessState(.restricted) == .restricted && AccessState(.authorized) == .allowed,
+              "Restrictions and grants are distinct")
+        check(Set(PrivacyPane.allCases.map(\.rawValue)).count == 3, "Independent privacy destinations")
+        check(GameMotionHint.shouldSuggestFollow(follow: false, measured: 60, content: 29.97), "Detect 2:1 sampling")
+        check(GameMotionHint.shouldSuggestFollow(follow: false, measured: 60, content: 20), "Detect 3:1 sampling")
+        for sample: Double? in [nil, 0, 24, 60, .nan, .infinity] {
+            check(!GameMotionHint.shouldSuggestFollow(follow: false, measured: 60, content: sample),
+                  "No advice for uncertain or native input")
+        }
+        check(!GameMotionHint.shouldSuggestFollow(follow: true, measured: 60, content: 30), "Already following")
+        checkFolderProbe()
 
         for state in ["强制插帧运行中", "插帧运行中", "关闭", "插帧准备中", "重复画面 · 跳过插帧"] {
             let stopped = MotionReadout(running: false, generated: 22, state: state, followsContent: true, activity: (2, 30))

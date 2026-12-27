@@ -2,7 +2,7 @@ import Foundation
 
 /// The information card can stay open beside a single editing panel.
 enum PanelKind: String, Hashable {
-    case clarity, color, settings
+    case clarity, color, settings, access
 }
 
 struct PreviewControls {
@@ -10,12 +10,13 @@ struct PreviewControls {
     var showsInfo = false
 
     mutating func toggle(_ kind: PanelKind) {
-        panel = panel == kind ? nil : kind
+        panel = (panel == kind || (panel == .access && kind == .settings)) ? nil : kind
     }
 
     /// Return false only when the window should handle Escape itself.
     mutating func dismiss() -> Bool {
-        if panel != nil { panel = nil }
+        if panel == .access { panel = .settings }
+        else if panel != nil { panel = nil }
         else if showsInfo { showsInfo = false }
         else { return false }
         return true
@@ -54,5 +55,14 @@ struct MotionReadout {
         } else {
             target = nil
         }
+    }
+}
+
+/// Only offer a change when a stable distinct cadence is well below the sampling rate.
+enum GameMotionHint {
+    static func shouldSuggestFollow(follow: Bool, measured: Int, content: Double?) -> Bool {
+        guard !follow, measured > 0, let content, content.isFinite, content >= 18 else { return false }
+        let ratio = Double(measured) / content
+        return (1.92...2.08).contains(ratio) || (2.88...3.12).contains(ratio)
     }
 }
