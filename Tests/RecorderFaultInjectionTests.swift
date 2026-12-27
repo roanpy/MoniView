@@ -40,7 +40,7 @@ func audioPTS(_ index: Int) -> CMTime {
     CMTime(value: CMTimeValue(index * framesPerPacket), timescale: CMTimeScale(sampleRate))
 }
 
-func makeAudioPacket(index: Int) -> CMSampleBuffer {
+func makeAudioPacket(index: Int, base: CMTime = .zero) -> CMSampleBuffer {
     var asbd = makeAudioASBD()
     var format: CMAudioFormatDescription?
     precondition(CMAudioFormatDescriptionCreate(allocator: kCFAllocatorDefault, asbd: &asbd,
@@ -68,13 +68,13 @@ func makeAudioPacket(index: Int) -> CMSampleBuffer {
     var sample: CMSampleBuffer?
     precondition(CMAudioSampleBufferCreateReadyWithPacketDescriptions(
         allocator: kCFAllocatorDefault, dataBuffer: block!, formatDescription: format!,
-        sampleCount: framesPerPacket, presentationTimeStamp: audioPTS(index),
+        sampleCount: framesPerPacket, presentationTimeStamp: CMTimeAdd(base, audioPTS(index)),
         packetDescriptions: nil, sampleBufferOut: &sample) == noErr && sample != nil,
         "audio sample buffer")
     return sample!
 }
 
-func makeVideoSample(index: Int, width: Int = 320, height: Int = 180) -> CMSampleBuffer {
+func makeVideoSample(index: Int, width: Int = 320, height: Int = 180, timestamp: CMTime? = nil) -> CMSampleBuffer {
     var pixelBuffer: CVPixelBuffer?
     precondition(CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
                                     nil, &pixelBuffer) == kCVReturnSuccess && pixelBuffer != nil,
@@ -89,7 +89,7 @@ func makeVideoSample(index: Int, width: Int = 320, height: Int = 180) -> CMSampl
                                                               imageBuffer: pixelBuffer!,
                                                               formatDescriptionOut: &format) == noErr && format != nil,
                  "video format description")
-    let pts = CMTime(value: CMTimeValue(index) * 10, timescale: 600)
+    let pts = timestamp ?? CMTime(value: CMTimeValue(index) * 10, timescale: 600)
     var timing = CMSampleTimingInfo(duration: CMTime(value: 10, timescale: 600),
                                     presentationTimeStamp: pts, decodeTimeStamp: .invalid)
     var sample: CMSampleBuffer?
@@ -116,6 +116,15 @@ func audioTrackPTS(_ url: URL) -> [CMTime] {
         if pts.isValid { values.append(pts) }
     }
     return values
+}
+
+func checkIdleDuration(_ url: URL, _ pts: [CMTime]) {
+    guard let first = pts.first, let last = pts.last else {
+        check(false, "idle recording must contain video")
+        return
+    }
+    let tail = AVURLAsset(url: url).duration.seconds - CMTimeSubtract(last, first).seconds
+    check(tail > 0 && tail < 0.05, "final sample must not repeat the idle gap (tail \(tail)s)")
 }
 
 func videoTrackPTS(_ url: URL) -> [CMTime] {
@@ -211,10 +220,10 @@ func checkSingleCompletion(_ box: CompletionBox, _ label: String) {
     check(box.count == 1, "\(label): completion exactly once (\(box.count))")
 }
 
-func startRecording(_ recorder: CaptureRecorder, url: URL, box: CompletionBox, audio: Bool = true) {
+func startRecording(_ recorder: CaptureRecorder, url: URL, box: CompletionBox, audio: Bool = true, window: Bool = false) {
     let previousSessionID = recorder.testing.snapshot().sessionID
     recorder.start(url: url, width: 320, height: 180, fps: 60,
-                   audio: audio ? makeAudioASBD() : nil) { box.finish($0) }
+                   audio: audio ? makeAudioASBD() : nil, isWindowRecording: window) { box.finish($0) }
     check(waitUntil {
         let state = recorder.testing.snapshot()
         return (state.sessionID > previousSessionID && state.writerStarted) || box.count > 0
@@ -542,6 +551,7 @@ do {
     feedVideo(recorder, 0)
     feedVideo(recorder, 1)
     feedVideo(recorder, 2)
+    check(!recorder.retainsVideoFrameForTesting, "device recording does not pin a capture buffer")
     // Same timestamp as the previous accepted sample.
     recorder.append(makeVideoSample(index: 2), video: true)
     // Rewound timestamp.
@@ -564,8 +574,9 @@ print("Scenario 13: primed idle window recording")
 do {
     let recorder = CaptureRecorder()
     let box = CompletionBox()
+    recorder.setPicture(PictureSettings())
     let url = workRoot.appendingPathComponent("primed.mov")
-    startRecording(recorder, url: url, box: box, audio: false)
+    startRecording(recorder, url: url, box: box, audio: false, window: true)
     var buffer: CVPixelBuffer?
     precondition(CVPixelBufferCreate(kCFAllocatorDefault, 320, 180, kCVPixelFormatType_32BGRA,
                                     nil, &buffer) == kCVReturnSuccess && buffer != nil,
@@ -575,19 +586,76 @@ do {
         memset(base, 72, CVPixelBufferGetBytesPerRow(buffer!) * 180)
     }
     CVPixelBufferUnlockBaseAddress(buffer!, [])
+    let stale = makeVideoSample(index: 0, width: 640, height: 360)
+    recorder.prime(buffer: CMSampleBufferGetImageBuffer(stale)!)
+    check(!recorder.retainsVideoFrameForTesting, "wrong-size cached picture cannot start the writer")
     recorder.prime(buffer: buffer!)
     // Stay idle past the 0.25 s tail threshold so the stop path has to extend the picture.
     Thread.sleep(forTimeInterval: 0.6)
     recorder.stop()
     checkSingleCompletion(box, "primed recording")
     check(box.firstError == nil, "a primed idle window recording succeeds without a new frame")
+    check(!recorder.retainsVideoFrameForTesting, "finished writer releases the cached picture")
     let primedPTS = videoTrackPTS(url)
+    checkIdleDuration(url, primedPTS)
     check(!primedPTS.isEmpty, "primed recording contains a video sample")
     check(primedPTS.count >= 2, "an idle tail is closed with a final frame")
     if primedPTS.count >= 2 {
         check(CMTimeSubtract(primedPTS[primedPTS.count - 1], primedPTS[0]).seconds >= 0.25,
               "the final frame covers the idle interval")
     }
+}
+
+// Live delivery may beat the cached picture, or the cache may still be empty.
+print("Scenario 14: live first frame followed by an idle window")
+do {
+    let recorder = CaptureRecorder()
+    let box = CompletionBox()
+    let url = workRoot.appendingPathComponent("live-first.mov")
+    startRecording(recorder, url: url, box: box, audio: false, window: true)
+    let sample = makeVideoSample(index: 0, timestamp: CMClockGetTime(CMClockGetHostTimeClock()))
+    recorder.append(sample, video: true)
+    recorder.prime(buffer: CMSampleBufferGetImageBuffer(sample)!)
+    Thread.sleep(forTimeInterval: 0.5)
+    recorder.stop()
+    checkSingleCompletion(box, "live-first recording")
+    check(box.firstError == nil, "live-first recording succeeds")
+    let pts = videoTrackPTS(url)
+    checkIdleDuration(url, pts)
+    check(pts.count >= 2 && CMTimeSubtract(pts.last!, pts.first!).seconds >= 0.25,
+          "live-first window preserves the idle tail")
+    check(!recorder.retainsVideoFrameForTesting, "live-first writer releases the last frame")
+}
+
+print("Scenario 15: stale frame cannot set the session clock")
+do {
+    let recorder = CaptureRecorder()
+    let box = CompletionBox()
+    let url = workRoot.appendingPathComponent("stale-first.mov")
+    startRecording(recorder, url: url, box: box, audio: false)
+    recorder.append(makeVideoSample(index: 600, width: 640, height: 360), video: true)
+    feedVideo(recorder, 0)
+    feedVideo(recorder, 1)
+    recorder.stop()
+    checkSingleCompletion(box, "stale first frame")
+    check(box.firstError == nil && videoTrackPTS(url).count == 2,
+          "new format starts even if the old format had a later timestamp")
+}
+
+print("Scenario 16: idle window with an audio track")
+do {
+    let recorder = CaptureRecorder()
+    let box = CompletionBox()
+    let url = workRoot.appendingPathComponent("idle-audio.mov")
+    startRecording(recorder, url: url, box: box, window: true)
+    let start = CMClockGetTime(CMClockGetHostTimeClock())
+    recorder.append(makeVideoSample(index: 0, timestamp: start), video: true)
+    for i in 0..<20 { recorder.append(makeAudioPacket(index: i, base: start), video: false) }
+    Thread.sleep(forTimeInterval: 0.5)
+    recorder.stop()
+    checkSingleCompletion(box, "idle window with audio")
+    check(box.firstError == nil && !audioTrackPTS(url).isEmpty, "audio survives idle tail finalization")
+    checkIdleDuration(url, videoTrackPTS(url))
 }
 
 if keepOutputs {

@@ -1188,7 +1188,7 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
 
     /// Share the recording completion path with the capture-device flow.
     private func startWindowRecording(url: URL, width: Int, height: Int, audio: AudioStreamBasicDescription?) {
-        recorder.start(url: url, width: max(2, width & ~1), height: max(2, height & ~1), fps: 60, audio: audio) { [weak self] error in
+        recorder.start(url: url, width: max(2, width & ~1), height: max(2, height & ~1), fps: 60, audio: audio, isWindowRecording: true) { [weak self] error in
             DispatchQueue.main.async {
                 guard let self else { return }
                 let drops = self.recorder.droppedSamples()

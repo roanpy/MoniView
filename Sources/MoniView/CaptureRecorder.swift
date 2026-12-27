@@ -142,9 +142,10 @@ final class CaptureRecorder {
     // not abort an otherwise healthy recording.
     private var lastVideoTime: CMTime?
     private var lastVideoBuffer: CVPixelBuffer?
-    /// Set when a window recording began from a cached frame, so a still-idle tail can be
-    /// represented instead of producing a one-frame video beside minutes of audio.
-    private var idlePrimed = false
+    // Only ScreenCaptureKit uses the host clock and can stop delivering pictures
+    // while idle. Either a live sample or a cached picture may arrive first.
+    private var isWindowRecording = false
+    private var idleSessionEnd: CMTime?
     private var videoWidth = 0
     private var videoHeight = 0
     private var finishing = false
@@ -155,6 +156,7 @@ final class CaptureRecorder {
     private var picture: PictureSettings?
     private var mode: VideoMode = .source
 #if MONIVIEW_RECORDER_TESTING
+    var retainsVideoFrameForTesting: Bool { queue.sync { lastVideoBuffer != nil } }
     let testing = RecorderFaultInjectionHooks()
     // Mirrors queued PTS order so FIFO evictions can be reported precisely.
     // Protected by `lock`, like audioBacklog itself.
@@ -177,7 +179,7 @@ final class CaptureRecorder {
 
     func setPicture(_ settings: PictureSettings?) { lock.lock(); picture = settings; lock.unlock() }
 
-    func start(url: URL, width: Int, height: Int, fps: Double, audio: AudioStreamBasicDescription?, completion: @escaping (Error?) -> Void) {
+    func start(url: URL, width: Int, height: Int, fps: Double, audio: AudioStreamBasicDescription?, isWindowRecording: Bool = false, completion: @escaping (Error?) -> Void) {
         queue.async {
             guard self.writer == nil else { completion(CaptureFailure.message("录制仍在保存，请稍后再试。")); return }
 #if MONIVIEW_RECORDER_TESTING
@@ -256,7 +258,7 @@ final class CaptureRecorder {
                 self.writer = writer; self.videoInput = video; self.audioInput = audioInput
                 self.startTime = nil; self.videoCount = 0; self.completion = completion
                 self.lastVideoTime = nil
-                self.lastVideoBuffer = nil; self.idlePrimed = false
+                self.lastVideoBuffer = nil; self.isWindowRecording = isWindowRecording
                 self.videoWidth = width; self.videoHeight = height
                 self.writerGeneration = self.beginAccepting()
 #if MONIVIEW_RECORDER_TESTING
@@ -280,7 +282,9 @@ final class CaptureRecorder {
         queue.async {
             let buffer = retained.buffer
             guard let writer = self.writer, writer.status == .writing,
-                  self.startTime == nil, self.videoCount == 0 else { return }
+                  self.isWindowRecording, self.startTime == nil, self.videoCount == 0,
+                  CVPixelBufferGetWidth(buffer) == self.videoWidth,
+                  CVPixelBufferGetHeight(buffer) == self.videoHeight else { return }
             // The cached frame supplies the picture only. Its PTS may predate the recording by
             // minutes while a window is static; using it would leave a long blank lead-in.
             // ScreenCaptureKit timestamps use the host clock, so the start point comes from it.
@@ -297,7 +301,6 @@ final class CaptureRecorder {
                 self.context.render(image, to: destination, bounds: image.extent, colorSpace: self.colorSpace)
                 if adaptor.append(destination, withPresentationTime: time) {
                     self.videoCount += 1; self.lastVideoTime = time; self.lastVideoBuffer = buffer
-                    self.idlePrimed = true
                 }
             case .source:
                 var format: CMFormatDescription?
@@ -314,7 +317,6 @@ final class CaptureRecorder {
                                                               sampleBufferOut: &sample) == noErr,
                       let sample, self.videoInput?.append(sample) == true else { return }
                 self.videoCount += 1; self.lastVideoTime = time; self.lastVideoBuffer = buffer
-                self.idlePrimed = true
             }
         }
     }
@@ -352,18 +354,19 @@ final class CaptureRecorder {
             if let last = self.lastVideoTime, time <= last {
                 self.recordDroppedSample(video: true); return
             }
-            if self.startTime == nil {
-                writer.startSession(atSourceTime: time)
-                self.startTime = time
-            }
-            guard let start = self.startTime, time >= start else {
-                self.recordDroppedSample(video: true); return
-            }
+            // Reject old-format frames before their timestamps can anchor this session.
             guard let imageBuffer = CMSampleBufferGetImageBuffer(sample),
                   CVPixelBufferGetWidth(imageBuffer) == self.videoWidth,
                   CVPixelBufferGetHeight(imageBuffer) == self.videoHeight else {
                 // A frame from the previous format would be rendered into the new pool with
                 // stale dimensions; drop it instead of writing a misaligned picture.
+                self.recordDroppedSample(video: true); return
+            }
+            if self.startTime == nil {
+                writer.startSession(atSourceTime: time)
+                self.startTime = time
+            }
+            guard let start = self.startTime, time >= start else {
                 self.recordDroppedSample(video: true); return
             }
             guard let input = self.videoInput, input.isReadyForMoreMediaData else {
@@ -394,7 +397,11 @@ final class CaptureRecorder {
                 appended = input.append(sample)
             }
             if !appended { self.fail(writer.error ?? CaptureFailure.message("录制写入失败。"), writer: writer, generation: sampleGeneration) }
-            else { self.videoCount += 1; self.lastVideoTime = time; self.lastVideoBuffer = imageBuffer }
+            else {
+                self.videoCount += 1
+                self.lastVideoTime = time
+                if self.isWindowRecording { self.lastVideoBuffer = imageBuffer }
+            }
         }
         lock.unlock()
     }
@@ -614,7 +621,7 @@ final class CaptureRecorder {
     /// the last picture at the stop instant so the video track covers the recorded interval
     /// instead of ending at the priming frame while audio keeps running.
     private func extendLastFrameIfIdle(writer: AVAssetWriter, generation: UInt64) {
-        guard idlePrimed, isCurrentWriter(writer, generation: generation),
+        guard isWindowRecording, isCurrentWriter(writer, generation: generation),
               let buffer = lastVideoBuffer, let last = lastVideoTime else { return }
         let now = CMClockGetTime(CMClockGetHostTimeClock())
         let gap = CMTimeSubtract(now, last)
@@ -647,6 +654,11 @@ final class CaptureRecorder {
                   let sample, input.append(sample) else { return }
             videoCount += 1; lastVideoTime = now
         }
+        // Without a session boundary the writer can infer the entire idle gap
+        // as the duration of this final sample. Keep one 60 Hz window frame.
+        if lastVideoTime == now {
+            idleSessionEnd = CMTimeAdd(now, CMTime(value: 1, timescale: 60))
+        }
     }
 
     private func finishWriting(writer: AVAssetWriter, generation: UInt64) {
@@ -656,6 +668,7 @@ final class CaptureRecorder {
         testing.markFinishWritingStarted()
 #endif
         audioInput?.markAsFinished()
+        if let idleSessionEnd { writer.endSession(atSourceTime: idleSessionEnd) }
         writer.finishWriting { [weak self] in
             guard let self else { return }
             self.queue.async { [weak self] in
@@ -727,6 +740,10 @@ final class CaptureRecorder {
         clearAudioBacklog()
         lastAudioTime = nil; audioDrainDeadline = nil; finishWritingStarted = false
         lock.lock(); stopRequested = false; lock.unlock()
+        lastVideoBuffer = nil
+        lastVideoTime = nil
+        isWindowRecording = false
+        idleSessionEnd = nil
         let callback = completion
         adaptor = nil
         writer = nil; videoInput = nil; audioInput = nil; completion = nil; startTime = nil

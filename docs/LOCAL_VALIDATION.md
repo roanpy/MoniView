@@ -1,5 +1,14 @@
 # Native validation / 原生验证记录
 
+## Build 139 · 2026-12-28 · Recording boundaries / 录制起止与缓冲释放
+
+- A live first picture previously prevented idle extension. A cached first picture could double the idle interval when the writer inferred its last sample duration. The window writer now bounds the final sample after draining audio. / 实时帧先到也能补齐静止片段，音频排空后限定末帧时长。采集设备不套用窗口时钟。
+- Independent MOV decoding on the same synthetic cases before and after the duration fix showed 1.210 → 0.622 s for a 0.6 s cached-first test and 1.010 → 0.522 s for a 0.5 s live-first test. The final sample spans about 16.7 ms. / 两种起录顺序均核对了文件总时长和帧时间戳，解码样本使用合成输入。
+- 16 writer scenarios include processed and source frames, synthetic audio, cached and live size mismatches, and retained-buffer checks. / 16 个录制场景覆盖处理画面、原始画面、合成音频、错误尺寸首帧和缓冲释放。未实测外接采集卡与麦克风。
+- Locked or obscured display trials were skipped. Visible retests passed both presentation fault probes, 20→60 and 30→60 (7/7 each) and 60→120 (28/30, 119.07 FPS, P95 8.33 ms). Real ScreenCaptureKit window 20→60 averaged 59.43 FPS. / 锁屏或遮挡不计通过。解锁后两项故障测试和三档显示测试通过。真实窗口为受控测试源，未测游戏输入延迟。
+- The system surface disappeared during a discovery test and a static sample failed to settle. A borderless trial yielded only two startup pictures and was discarded. The final fixture refreshes discovery, keeps the titled window on screen here and allows four seconds before the same last-20 signature check. / 测试期间系统窗口失效，静态采样也曾波动。已撤回无边框试验，改用新的窗口列表、屏内位置和四秒稳定时间，保留末 20 帧签名断言。
+- All 19 regression scripts passed after the fixture correction, including three consecutive real-window runs (26 checks each) and video-only recording across source switches. Verified installed arm64 Build 139 and rollback Build 138. / 修正测试后 19 组回归通过，真实窗口连续三轮各通过 26 项，来源切换后两次纯视频录制成功。已验证安装、启动和回退包。
+
 ## Build 138 · 2026-12-28 · Preview timing / 预览计时
 
 The last 120 presentation intervals keep their original percentile rule. Queued phases reuse their assigned timing. / 保留最近 120 个上屏间隔和原分位数算法，已排程的插帧沿用既定时间。

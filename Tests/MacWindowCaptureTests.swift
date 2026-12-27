@@ -281,7 +281,7 @@ enum MacWindowCaptureTests {
         animated.orderOut(nil)
         pump(0.6)
         let (staticWindow, _) = makeWindow(animated: false, title: "MoniView static test",
-                                           origin: NSPoint(x: 900, y: 420))
+                                           origin: NSPoint(x: 80, y: 80))
         pump(0.5)
         let staticCounter = Counter()
         let staticCapture = MacWindowCapture(
@@ -293,7 +293,8 @@ enum MacWindowCaptureTests {
             dropped: { staticCounter.recordDrop() })
         staticCounter.capture = staticCapture
         staticCapture.start(windowID: UInt32(staticWindow.windowNumber), ingestToken: 9)
-        pump(2.0)
+        // Allow the initial compositor transition to settle before the last 20 samples.
+        pump(4.0)
         let staticStats = staticCounter.snapshot
         staticCapture.stop()
         check(staticStats.count >= 1, "Static window still delivers its first frame")
@@ -303,13 +304,18 @@ enum MacWindowCaptureTests {
         let steady = staticCounter.steadySignatures()
         print("Settled window: frames=\(staticStats.count) distinct=\(staticCounter.distinctSignatures) steady signatures=\(steady.count)")
         check(steady.count == 1,
-              "Unchanged window content repeats byte-identically once settled (got \(steady.count) signatures in the last 50 of \(staticCounter.signatureCount) frames; \(staticCounter.distinctSignatures) distinct overall)")
+              "Unchanged window content repeats byte-identically once settled (got \(steady.count) signatures in the last 20 of \(staticCounter.signatureCount) frames; \(staticCounter.distinctSignatures) distinct overall)")
 
         // A window can accept a stream and stay silent forever. Running must never describe
         // that state, and the silence has to be reported rather than waiting indefinitely.
         // The window manager's own surfaces are exactly this: they exist on every Mac, so
         // they are used here directly instead of through the discovery list that excludes them.
-        let silentCandidates = shareable.windows.filter {
+        // The earlier discovery snapshot predates the animation and settling probes.
+        // WindowServer may have replaced the desktop surface in the meantime.
+        let currentSurfaces = try! runBlocking {
+            try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        }
+        let silentCandidates = currentSurfaces.windows.filter {
             $0.frame.width >= 160 && $0.frame.height >= 120 &&
                 MacWindowCapturePolicy.isSystemChromeWindow(bundleIdentifier: $0.owningApplication?.bundleIdentifier)
         }

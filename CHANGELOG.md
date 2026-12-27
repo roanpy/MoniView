@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased / 未发布
+- Fix missing and overlong still-window recording tails, reject stale first-frame dimensions and release retained pictures on completion. / 修复静止窗口录制末尾缺失或时长翻倍，阻止尺寸不符的首帧设置录制起点，结束时释放画面缓冲。
 - Cache the rolling presentation P95 and skip redundant cadence checks for scheduled interpolation phases. / 缓存上屏间隔 P95，减少已排程插帧的重复帧率检查。
 - Reuse preview cost statistics, coalesce frame timeout checks and prevent retired views from overwriting recovery status. / 复用预览耗时统计，合并上屏超时检查，避免旧预览层覆盖恢复提示。
 - Stabilize 20→60 Flow presentation with repeated input, skip duplicate draws before drawable acquisition and preserve real timestamps for motion and gap checks. / 改善重复采样下的 20→60 光流上屏节奏，提前跳过重复画面，保留真实时间戳判断运动和断帧。
