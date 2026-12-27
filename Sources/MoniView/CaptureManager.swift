@@ -221,7 +221,7 @@ final class LatestVideoFrame {
     private var skippedDuplicatePairs = 0
     private var lastSkippedDuplicate: (sequence: UInt64, epoch: UInt64)?
     private var lastPresentationTime: Double?
-    private var presentationIntervals: [Double] = []
+    private var presentationIntervals = PresentationIntervals()
     func markDuplicateSkipped(sequence: UInt64, streamEpoch: UInt64) {
         lock.lock(); defer { lock.unlock() }
         guard streamEpoch == self.streamEpoch else { return }
@@ -236,15 +236,12 @@ final class LatestVideoFrame {
         guard let time, time.isFinite, time > 0 else { return }
         if let previous = lastPresentationTime, time > previous {
             presentationIntervals.append((time - previous) * 1000)
-            presentationIntervals = Array(presentationIntervals.suffix(120))
         }
         if time > (lastPresentationTime ?? 0) { lastPresentationTime = time }
     }
     func presentationP95() -> Double {
         lock.lock(); defer { lock.unlock() }
-        let sorted = presentationIntervals.sorted()
-        guard !sorted.isEmpty else { return 0 }
-        return sorted[min(sorted.count - 1, Int(Double(sorted.count - 1) * 0.95))]
+        return presentationIntervals.p95
     }
     private var lastPresentedSource: (sequence: UInt64, streamEpoch: UInt64)?
     private var interpolationState = "关闭"
@@ -272,7 +269,7 @@ final class LatestVideoFrame {
     private var previewState = "starting"
     func setPreviewState(_ state: String) {
         lock.lock()
-        if state == "hidden", previewState != state { lastPresentationTime = nil; presentationIntervals.removeAll(keepingCapacity: true) }
+        if state == "hidden", previewState != state { lastPresentationTime = nil; presentationIntervals.reset() }
         previewState = state; lock.unlock()
     }
     func currentPreviewState() -> String { lock.lock(); defer { lock.unlock() }; return previewState }
@@ -321,7 +318,7 @@ final class LatestVideoFrame {
             // The new epoch is a new input: nothing generated has reached the display for it.
             lastGeneratedPresentationAt = nil
             inputContentCadence.reset(streamEpoch: streamEpoch)
-            lastPresentationTime = nil; presentationIntervals.removeAll(keepingCapacity: true)
+            lastPresentationTime = nil; presentationIntervals.reset()
         }
         previous = historyEnabled && sameSize ? buffer.map { ($0, sequence, self.pts) } : nil
         self.pts = pts
@@ -613,7 +610,7 @@ final class LatestVideoFrame {
         lastGeneratedPresentationAt = nil
         blankRequestEpoch = blankPreview ? streamEpoch : nil
         inputContentCadence.reset(streamEpoch: streamEpoch)
-        level = 0; lastPresentationTime = nil; presentationIntervals.removeAll(keepingCapacity: true)
+        level = 0; lastPresentationTime = nil; presentationIntervals.reset()
         // The blanking draw is requested now: nothing else would ask for one until a frame arrives.
         return blankPreview ? frameHandler : nil
     }

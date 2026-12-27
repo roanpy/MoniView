@@ -1013,10 +1013,13 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         var sourceImage = queuedImage ?? CIImage(cvPixelBuffer: buffer)
         // Sampling cadence and content cadence have different supported ranges. A 120 Hz
         // window stream is valid input even when its unique pictures update at 20 FPS.
-        let sourceFPS = FrameInterpolationPolicy.samplingFPS(frames.sourceFrameRate() ?? 0) ?? 0
+        // A queued phase already owns its slot. Reading a newer input cadence
+        // cannot change its timing, and could publish a spurious warm-up state.
+        let sourceFPS = activePresentationSlot > 0 ? 0 : (frames.sourceFrameRate() ?? 0)
         let interpolationRequested = settings.enhancementEnabled && settings.frameInterpolation != .off
         let displayFPS = min(observedDisplayFPS, Double(window.screen?.maximumFramesPerSecond ?? 60))
-        let inputCadenceSnapshot = frames.inputContentCadenceSnapshot(maxAge: 0.5)
+        let inputCadenceSnapshot = interpolationRequested && endpointPresentation == nil
+            ? frames.inputContentCadenceSnapshot(maxAge: 0.5) : nil
         let inputCadenceEvidence: ContentCadencePolicy.PairCadenceEvidence? = {
             guard let inputCadenceSnapshot,
                   inputCadenceSnapshot.streamEpoch == streamEpoch,
@@ -1373,7 +1376,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                         frames.setInterpolationState("呈现节奏调整")
                     }
                 }
-            } else if !inputCadenceReady {
+            } else if endpointPresentation == nil && !inputCadenceReady {
                 publishCaption(preparing: "插帧准备中")
             }
         } else { frames.setInterpolationState("关闭") }

@@ -10,6 +10,23 @@ struct ContentCadencePolicyTests {
     }
 
     static func main() {
+        var intervals = PresentationIntervals()
+        for cycle in 0..<3 {
+            var reference: [Double] = []
+            for i in 0..<485 {
+                let value = cycle == 0 ? 1000.0 / 60 :
+                    (cycle == 1 ? Double((i * 37) % 29) : Double(485 - i)) + 0.125
+                reference.append(value)
+                intervals.append(value)
+                let sorted = reference.suffix(120).sorted()
+                let expected = sorted[Int(Double(sorted.count - 1) * 0.95)]
+                check(intervals.p95 == expected && intervals.p95 == expected,
+                      "P95 must match the last 120 intervals across wraparound and repeated reads")
+            }
+            intervals.reset()
+            check(intervals.p95 == 0, "Reset clears both interval orders")
+        }
+
         check(ContentCadencePolicy.boundedObservedRate(61, signalFPS: 60) == 60,
               "Window-edge overshoot cannot exceed the delivered sampling rate")
         check(ContentCadencePolicy.boundedObservedRate(40, signalFPS: 60) == 40,

@@ -176,3 +176,45 @@ enum ContentCadencePolicy {
             presentationIntervalP95 <= slot * 1.35
     }
 }
+
+/// The mailbox lock protects both orders. Keep P95 reads constant-time even
+/// while the preview and the diagnostics timer are polling the same history.
+struct PresentationIntervals {
+    private static let capacity = 120
+    private var history: [Double] = []
+    private var sorted: [Double] = []
+    private var oldest = 0
+
+    var p95: Double {
+        guard !sorted.isEmpty else { return 0 }
+        return sorted[Int(Double(sorted.count - 1) * 0.95)]
+    }
+
+    private func lowerBound(_ value: Double) -> Int {
+        var lo = 0, hi = sorted.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sorted[mid] < value { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
+    }
+
+    mutating func append(_ milliseconds: Double) {
+        if history.count == Self.capacity {
+            let expired = history[oldest]
+            history[oldest] = milliseconds
+            oldest = (oldest + 1) % Self.capacity
+            if expired == milliseconds { return }
+            sorted.remove(at: lowerBound(expired))
+        } else {
+            history.append(milliseconds)
+        }
+        sorted.insert(milliseconds, at: lowerBound(milliseconds))
+    }
+
+    mutating func reset() {
+        history.removeAll(keepingCapacity: true)
+        sorted.removeAll(keepingCapacity: true)
+        oldest = 0
+    }
+}

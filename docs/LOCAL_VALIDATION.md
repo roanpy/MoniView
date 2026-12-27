@@ -1,5 +1,15 @@
 # Native validation / 原生验证记录
 
+## Build 138 · 2026-12-28 · Preview timing / 预览计时
+
+The last 120 presentation intervals keep their original percentile rule. Queued phases reuse their assigned timing. / 保留最近 120 个上屏间隔和原分位数算法，已排程的插帧沿用既定时间。
+
+- 19 regression scripts and both presentation fault probes passed. The cadence suite includes 1,458 new comparisons against the previous algorithm. / 19 组回归和两项上屏故障测试通过，含 1,458 项新增对照。覆盖窗口纯视频录制，未接外部音频或 HDMI 采集卡实测。
+- Optimized Swift microbenchmark, 100,000 updates with one P95 read every third update, equal sums. 60.33–61.48 ms before and 7.47–8.32 ms after. / 仅测统计计算，不能换算成整机帧率或输入延迟。
+- 1080p60 synthetic input with Flow Beta, MetalFX screen and strength 0.60 on a 120 Hz M5 Max. Both 20→60 and 30→60 passed 7/7 windows. / 两档合成输入均通过全部 7 个采样窗口。
+- Strict 60→120 failed twice at 112.47 and 111.80 FPS. A fresh Build 137 control also missed at 114.67 FPS. The final Build 138 trial passed 28/30 windows at 118.63 FPS (59.53 source + 59.10 generated), P95 8.33 ms. / 120 帧前两轮未达标，旧版同参数对照也未通过。最后一轮通过，不能据此认定持续锁定 120 帧或整机提速。
+- Real ScreenCaptureKit window 20→60 passed 4/6 runs. The first restart missed the generated rate (33.96 FPS), then a steady P95 hit 33.33 ms. Four consecutive runs passed including resume and restart at steady means of 59.70, 60.31, 60.17 and 60.26 FPS. / 真实测试窗口前两轮分别在重启和稳态未达标，随后四轮连续通过。已验证本地签名、安装内容和启动，保留 137 版回退包。
+
 ## Build 137 · 2026-12-27 · Preview overhead and recovery / 预览开销与恢复
 
 Regular presentations share one deadline check per renderer. Blanks keep their independent retry deadlines. A retired view ignores configuration and display changes so it cannot overwrite the recovery status. The new rolling cost window sorts only on writes and preserves the 32-sample limit, six-sample admission, median warm-up and P95 from sample 16. / 普通上屏共用超时检查，清屏保留独立重试。已退出的预览层忽略配置及显示变化。耗时统计按写入更新，保持原采样窗口和判定规则。

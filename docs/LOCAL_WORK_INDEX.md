@@ -1,8 +1,10 @@
 # Local work index / 本地工作索引
 
-更新于 2026-12-27。已安装并启动 Build 137，保留 Build 136 回退包。
+更新于 2026-12-28。已安装并启动 Build 138，保留 Build 137 回退包。
 
 ## 最新证据快照
+
+- [Build 138 本地验证](LOCAL_VALIDATION.md)记录上屏间隔统计对照、120 帧波动及六轮真实窗口测试。
 
 - [Build 137 本地验证](LOCAL_VALIDATION.md)记录耗时统计、超时恢复、合成帧率和真实窗口六轮结果。
 
