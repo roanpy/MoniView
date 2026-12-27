@@ -21,6 +21,12 @@ struct MacWindowOption: Identifiable, Hashable {
 /// these calculations pure makes display selection, Retina sizing, and callback
 /// identity checks testable without opening a capture session.
 enum MacWindowCapturePolicy {
+    // At high sampling rates the two unique references can outlive several
+    // repeated capture surfaces. Leave room for delivery during a 3× batch.
+    static func queueDepth(interval: CMTime) -> Int {
+        interval.seconds > 0 && interval.seconds < 1 / 60.25 ? 7 : 5
+    }
+
     struct Display: Equatable {
         let id: UInt32
         let frame: CGRect
@@ -293,7 +299,7 @@ final class MacWindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             configuration.height = height
             // This is the source display's maximum cadence, not a measured render rate.
             configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(display.refreshRate))
-            configuration.queueDepth = 5
+            configuration.queueDepth = MacWindowCapturePolicy.queueDepth(interval: configuration.minimumFrameInterval)
             configuration.showsCursor = false
             configuration.pixelFormat = kCVPixelFormatType_32BGRA
             configuration.scalesToFit = true
@@ -370,7 +376,7 @@ final class MacWindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let configuration = SCStreamConfiguration()
         configuration.width = Int(size.width); configuration.height = Int(size.height)
         configuration.minimumFrameInterval = snapshot.interval
-        configuration.queueDepth = 5
+        configuration.queueDepth = MacWindowCapturePolicy.queueDepth(interval: configuration.minimumFrameInterval)
         configuration.showsCursor = false
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.scalesToFit = true

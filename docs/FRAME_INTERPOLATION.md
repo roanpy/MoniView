@@ -16,6 +16,10 @@ Interpolation is off until the user enables it. The public VideoToolbox path req
 
 插帧初始关闭。Apple 公开 VideoToolbox 路径需要 macOS 26+ 和系统支持的 GPU、每对补一张；自研 Metal 光流 Beta 支持 2× 或 3×。**倍率是目标，不保证每张生成帧都能呈现**。信息卡的原帧与生成帧数来自实际呈现回调；输出 FPS 使用同一取样窗口的两者总和，回退时仍显示原帧输出数，同一原帧重绘和旧流回调不重复计数。采集、录制和 PNG 导出仍以原始输入帧为基础；插帧不会凭空提高源画质或降低操作、HDMI 到屏幕的总延迟。
 
+With Follow enabled, a current estimate and recent median within 19.5–20.5 FPS can pace a confirmed 3× pair at 60 presentations per second. Real pair timestamps still determine motion, capacity and cost admission. If one update is missed, a repeated stream can use the remaining consistent intervals for admission. The raw estimate remains visible. Neither static input nor a missing pair is filled indefinitely.
+
+开启跟随后，当前估算和近期中位数均在 19.5–20.5 FPS 内时，满足三倍插帧条件的帧对按每秒 60 次的目标安排上屏。运动估计、显示容量和耗时准入仍使用真实时间戳。重复采样中仅缺一次更新时，可按其余稳定间隔恢复判断，界面保留原始估算。静止画面和缺失的帧对不会持续补帧。
+
 ## Simple controls and override / 简单控制与强制模式
 
 Interpolation is a switch, not a multiplier choice: the renderer picks the smallest step that lifts the measured content rate to 60 FPS within the panel refresh limit. 30 FPS content on a 60 Hz or 120 Hz panel therefore stays on the single-midpoint 2× path, which is the cheap and correct choice. The flow-blend tier can also generate a second midpoint (phases 1/3 and 2/3) for content below 25 FPS, where doubling cannot reach 60; the VideoToolbox processor produces only the midpoint and stays on 2×. Quality is separate: Low (adaptive), Medium (up to 720p), High (up to 1080p), Flow Beta. Existing persisted Smooth/Clear values still decode. The 20→60 three-phase path passed synthetic native-window presentation and restart checks on the local host; real-game motion quality remains separately unaccepted.

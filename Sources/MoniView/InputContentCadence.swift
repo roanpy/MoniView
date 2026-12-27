@@ -55,6 +55,7 @@ struct InputContentCadenceSnapshot {
     let strictUniqueMeasurementEndPTS: CMTime?
     let strictUniqueUpdateCount: Int
     let strictRepeatPairCount: Int
+    let recoveredCadenceFPS: Double?
     /// The newest consecutive unique endpoints in this stream. Repeated captures of the same
     /// picture are intentionally absent from this pair.
     let uniquePair: InputUniquePairSnapshot?
@@ -146,6 +147,7 @@ final class InputContentCadence {
         var strictUniqueMeasurementEndPTS: CMTime?
         var strictUniqueUpdateCount = 0
         var strictRepeatPairCount = 0
+        var recoveredCadenceFPS: Double?
         var uniquePair: InputUniquePairSnapshot?
         var sampleArrivalUptimeNanoseconds: UInt64?
 
@@ -164,6 +166,7 @@ final class InputContentCadence {
                                         strictUniqueMeasurementEndPTS: strictUniqueMeasurementEndPTS,
                                         strictUniqueUpdateCount: strictUniqueUpdateCount,
                                         strictRepeatPairCount: strictRepeatPairCount,
+                                        recoveredCadenceFPS: recoveredCadenceFPS,
                                         uniquePair: uniquePair,
                                         sampleArrivalUptimeNanoseconds: sampleArrivalUptimeNanoseconds)
         }
@@ -176,6 +179,7 @@ final class InputContentCadence {
         var measurementEndPTS: CMTime?
         var uniqueUpdateCount = 0
         var repeatPairCount = 0
+        var recoveredCadenceFPS: Double?
     }
 
     private let condition = NSCondition()
@@ -306,6 +310,7 @@ final class InputContentCadence {
                                            strictUniqueMeasurementEndPTS: nil,
                                            strictUniqueUpdateCount: 0,
                                            strictRepeatPairCount: 0,
+                                           recoveredCadenceFPS: nil,
                                            uniquePair: nil,
                                            sampleArrivalUptimeNanoseconds: stored.sampleArrivalUptimeNanoseconds)
     }
@@ -592,7 +597,19 @@ final class InputContentCadence {
                        strictUniqueMeasurementEndPTS: strict.measurementEndPTS,
                        strictUniqueUpdateCount: strict.uniqueUpdateCount,
                        strictRepeatPairCount: strict.repeatPairCount,
+                       recoveredCadenceFPS: strict.recoveredCadenceFPS,
                        sampleArrivalUptimeNanoseconds: sample.arrivalUptimeNanoseconds)
+    }
+
+    // A single missed update depresses the one-second average for a full
+    // second. Estimate only the intact intervals, never synthesize the gap.
+    static func recoveredCadence(intervals: [Double], repeats: Int) -> Double? {
+        guard intervals.count >= 16, repeats >= intervals.count,
+              let gap = intervals.max(), (0.075...0.125).contains(gap) else { return nil }
+        let intact = intervals.filter { (0.0375...0.0625).contains($0) }
+        guard intact.count == intervals.count - 1 else { return nil }
+        let fps = Double(intact.count) / intact.reduce(0, +)
+        return (19.5...20.5).contains(fps) ? fps : nil
     }
 
     private func strictCadenceSnapshot(_ measurement: MeasurementState,
@@ -611,6 +628,7 @@ final class InputContentCadence {
                             measurement.strictTransitionPTS.dropFirst())
             .compactMap { secondsBetween($0.0, $0.1) }
         guard intervals.count >= Self.minimumUniqueUpdates - 1 else { return result }
+        result.recoveredCadenceFPS = Self.recoveredCadence(intervals: intervals, repeats: result.repeatPairCount)
         let sorted = intervals.sorted()
         let median = sorted[sorted.count / 2]
         let close = intervals.filter { abs($0 - median) <= median * 0.12 }.count

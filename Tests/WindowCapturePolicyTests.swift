@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 enum WindowCapturePolicyTests {
@@ -9,6 +10,10 @@ enum WindowCapturePolicyTests {
     }
 
     static func run() {
+        check(MacWindowCapturePolicy.queueDepth(interval: CMTime(value: 1, timescale: 120)) == 7,
+              "High-rate window sampling leaves spare surfaces for retained unique frames")
+        check(MacWindowCapturePolicy.queueDepth(interval: CMTime(value: 1, timescale: 60)) == 5,
+              "60 Hz streams retain their original pool")
         let untitled = MacWindowOption(id: 1, title: "", applicationName: "Viewer", width: 640, height: 480)
         check(untitled.displayTitle == "Viewer · 640 × 480 pt", "Show logical size without duplicating app name")
         let titled = MacWindowOption(id: 2, title: "Preview", applicationName: "Viewer", width: 640, height: 480)

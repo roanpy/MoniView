@@ -780,6 +780,20 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         return age + submissionLead <= 3 * pending.sourcePeriod
     }
 
+    private func finishDuplicate(sequence: UInt64, streamEpoch: UInt64, size: CGSize) {
+        frames.markDuplicateSkipped(sequence: sequence, streamEpoch: streamEpoch)
+        lastSourceSequence = sequence
+        lastSubmitted = RenderKey(sequence: sequence, settings: settings, size: size, aspect: aspectMode)
+        frames.setPreviewState("dedup")
+        if CACurrentMediaTime() - lastGeneratedPresentationTime > 0.25 {
+            frames.setInterpolationState("重复画面 · 跳过插帧")
+        }
+        // An exact duplicate intentionally presents nothing. The next real frame must not
+        // be measured against a gap created by deduplication, or a static scene reads as a
+        // missed presentation and demotes the midpoint quality path.
+        lastAcceptedPresentationAt = 0
+    }
+
     func draw(in view: MTKView) {
         guard let ciContext, let commands else { return }
         guard !retiringForPresentationFailure else { frames.setPreviewState("retired"); return }
@@ -937,6 +951,31 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         // The GPU is still busy. Its completion handler re-checks the current state on the main
         // thread and schedules another draw, so this request is not lost.
         guard inFlight.wait(timeout: .now()) == .success else { frames.setPreviewState("gpu-busy"); return }
+        // Keep one drawable available to the compositor. The next display
+        // tick or presented callback retries this queue head without losing it.
+        if settings.frameInterpolation == .flowBlend, settings.skipsExactDuplicateInterpolation,
+           outstandingPresentations.count >= 2,
+           activePairPhases.count == 2 || recentContentRates.last.map({ $0 < 25 }) == true {
+            inFlight.signal()
+            return
+        }
+        // Requesting a drawable can block the main thread behind two future
+        // phases. A repeated capture needs none. Check both the adjacent
+        // input and the completed source so an A→B→A change is not discarded.
+        if !forced, settings.enhancementEnabled, settings.frameInterpolation != .off,
+           settings.skipsExactDuplicateInterpolation, now >= cooldownUntil,
+           let previous = lastUniqueSource, previous.streamEpoch == streamEpoch,
+           let submitted = lastSubmitted, !submitted.midpoint,
+           submitted.settings == settings, submitted.size == size, submitted.aspect == aspectMode,
+           let adjacent = frames.interpolationPair(sequence: sequence),
+           isDuplicatePair(previous: adjacent.0, current: buffer, sequence: sequence,
+                           previousSequence: adjacent.1, streamEpoch: streamEpoch),
+           isDuplicatePair(previous: previous.buffer, current: buffer, sequence: sequence,
+                           previousSequence: previous.sequence, streamEpoch: streamEpoch) {
+            finishDuplicate(sequence: sequence, streamEpoch: streamEpoch, size: size)
+            inFlight.signal()
+            return
+        }
         #if MONIVIEW_PREVIEW_TESTING
         let drawableStarted = CACurrentMediaTime()
         #endif
@@ -1012,7 +1051,13 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
             else { tolerantIsUnknown = false }
             if let tolerantFPS = inputCadenceSnapshot.fps,
                let tolerantEnd = inputCadenceSnapshot.measurementEndPTS {
-                contentFPS = tolerantFPS
+                if settings.skipsExactDuplicateInterpolation, (18...19.5).contains(tolerantFPS),
+                   let recovered = inputCadenceSnapshot.recoveredCadenceFPS,
+                   inputCadenceSnapshot.strictUniqueUpdateCount == inputCadenceSnapshot.uniqueUpdateCount {
+                    contentFPS = recovered
+                } else {
+                    contentFPS = tolerantFPS
+                }
                 measuredEnd = tolerantEnd
             } else if tolerantIsUnknown,
                       inputCadenceSnapshot.strictRepeatedCadenceConfirmed,
@@ -1090,17 +1135,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
            let previous = lastUniqueSource, previous.streamEpoch == streamEpoch,
            isDuplicatePair(previous: previous.buffer, current: buffer, sequence: sequence,
                            previousSequence: previous.sequence, streamEpoch: streamEpoch) {
-            frames.markDuplicateSkipped(sequence: sequence, streamEpoch: streamEpoch)
-            lastSourceSequence = sequence
-            lastSubmitted = RenderKey(sequence: sequence, settings: settings, size: size, aspect: aspectMode)
-            frames.setPreviewState("dedup")
-            if CACurrentMediaTime() - lastGeneratedPresentationTime > 0.25 {
-                frames.setInterpolationState("重复画面 · 跳过插帧")
-            }
-            // An exact duplicate intentionally presents nothing. The next real frame must not
-            // be measured against a gap created by deduplication, or a static scene reads as a
-            // missed presentation and demotes the midpoint quality path.
-            lastAcceptedPresentationAt = 0
+            finishDuplicate(sequence: sequence, streamEpoch: streamEpoch, size: size)
             inFlight.signal()
             return
         }
@@ -1168,9 +1203,12 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     let sortedContentRates = recentContentRates.sorted()
                     let measuredContentMedian = sortedContentRates.isEmpty ? nil
                         : sortedContentRates[sortedContentRates.count / 2]
+                    let steadyTwenty = settings.skipsExactDuplicateInterpolation &&
+                        ContentCadencePolicy.followsTwentyFPS(measured: inputCadenceEvidence?.contentFPS,
+                            median: measuredContentMedian, pairPeriod: pair.period)
+                    let observedContentFPS = measuredContentMedian ?? (1 / medianPairPeriod)
                     let stepContentFPS = settings.skipsExactDuplicateInterpolation
-                        ? (measuredContentMedian ?? (1 / medianPairPeriod))
-                        : sourceFPS
+                        ? (steadyTwenty ? 20 : observedContentFPS) : sourceFPS
                     let requested = FrameInterpolationPolicy.multiplier(
                         contentFPS: stepContentFPS, targetFPS: 60, displayFPS: displayFPS)
                     // Never ask an engine for a phase it cannot supply: the VideoToolbox
@@ -1192,7 +1230,9 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     let phases = FrameInterpolationPolicy.midpointPhases(multiplier: multiplier)
                     let phaseFractions = phases.map { Double($0) }
                     activePairPhases = phaseFractions
-                    let slot = pair.period / Double(phases.count + 1)
+                    let paced = steadyTwenty && phases.count == 2
+                    let presentationPeriod = paced ? 0.050 : pair.period
+                    let slot = presentationPeriod / Double(phases.count + 1)
                     activePairPeriod = pair.period
                     activePresentationSlot = pair.period * (phaseFractions.first ?? 0)
                     // Admission uses the sample-gated estimate. The first generation sample
@@ -1228,9 +1268,21 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     } else {
                         earliest = planningNow + (generationCost ?? 0.002) + lead
                     }
+                    // A single late capture must not shift every later deadline.
+                    // Re-anchor after a sustained gap or excessive queue lead.
                     let nextPairSlot = scheduledSourceUntil + slot
-                    let target = nextPairSlot >= earliest ? nextPairSlot :
-                        displayTargetTime + max(0, ceil((earliest - displayTargetTime) / displaySlot)) * displaySlot
+                    let target: Double
+                    if paced {
+                        // Place deadlines between refresh boundaries. Reserve one
+                        // refresh on startup to absorb capture jitter, then keep
+                        // the same clock across all three phases.
+                        let anchor = displayTargetTime + (max(0, ceil((earliest - displayTargetTime) / displaySlot)) + 0.5) * displaySlot
+                        target = nextPairSlot >= planningNow && nextPairSlot <= earliest + 2 * slot
+                            ? nextPairSlot : anchor
+                    } else {
+                        target = nextPairSlot >= earliest ? nextPairSlot :
+                            displayTargetTime + max(0, ceil((earliest - displayTargetTime) / displaySlot)) * displaySlot
+                    }
                     let deadlineFits = displayTargetTime > 0 && target <= CACurrentMediaTime() + 1.5 * pair.period
                     // First collect a stable generation-batch sample. Once it exists, allow a
                     // deadline-safe pair to seed whichever endpoint/presentation histories are
@@ -1298,7 +1350,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                                 let producedPhases = Array(phaseFractions.prefix(producedCount))
                                 activePairPhases = producedPhases
                                 let firstPhase = producedPhases[0]
-                                activePresentationSlot = pair.period * firstPhase
+                                activePresentationSlot = presentationPeriod * firstPhase
                                 generatedMidpoint = true; sourceImage = first
                                 presentationTime = target
                                 if producedImages.count > 1 {
@@ -1307,15 +1359,15 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                                         queuedFrames.append(QueuedFrame(image: producedImages[offset], buffer: buffer,
                                             receivedAt: receivedAt, sequence: sequence, settings: settings,
                                             size: size, aspect: aspectMode,
-                                            presentationTime: target + pair.period * (producedPhases[offset] - firstPhase),
+                                            presentationTime: target + presentationPeriod * (producedPhases[offset] - firstPhase),
                                             sourcePeriod: pair.period, sourcePTS: sourcePTS,
                                             isUniqueContent: sourceIsUniqueContent, isGenerated: true,
                                             phases: producedPhases,
-                                            presentationSlot: pair.period * phaseInterval))
+                                            presentationSlot: presentationPeriod * phaseInterval))
                                     }
                                 }
-                                let endpointOffset = pair.period * (1 - firstPhase)
-                                let endpointSlot = pair.period * (1 - producedPhases[producedPhases.count - 1])
+                                let endpointOffset = presentationPeriod * (1 - firstPhase)
+                                let endpointSlot = presentationPeriod * (1 - producedPhases[producedPhases.count - 1])
                                 queuedFrames.append(QueuedFrame(image: CIImage(cvPixelBuffer: buffer), buffer: buffer,
                                     receivedAt: receivedAt, sequence: sequence, settings: settings,
                                     size: size, aspect: aspectMode,

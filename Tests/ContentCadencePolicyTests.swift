@@ -153,6 +153,18 @@ struct ContentCadencePolicyTests {
               endpointsStrictlyUnique: true) == nil,
               "Unsupported 10 FPS content cannot use fresh evidence to enter the long-pair path")
 
+        for period in [0.043, 0.05, 0.057] {
+            check(ContentCadencePolicy.followsTwentyFPS(measured: 19.77, median: 20.08, pairPeriod: period),
+                  "Repeated 20 FPS content tolerates a display-boundary offset")
+        }
+        for rate: Double? in [nil, .nan, 18, 21, 24, 30, 60] {
+            check(!ContentCadencePolicy.followsTwentyFPS(measured: rate, median: 20, pairPeriod: 0.05),
+                  "A historic 20 FPS median cannot override another content rate")
+        }
+        check(!ContentCadencePolicy.followsTwentyFPS(measured: 20, median: 30, pairPeriod: 0.05),
+              "One 20 FPS observation cannot change a 30 FPS median")
+        check(!ContentCadencePolicy.followsTwentyFPS(measured: 20, median: 20, pairPeriod: 0.1),
+              "Never stretch over a missing update")
         let base120 = 1.0 / 120
         let jitteredDelivery = [base120, base120, base120, base120 * 1.8,
                                 base120, base120, base120, base120, base120,

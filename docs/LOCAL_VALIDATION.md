@@ -1,5 +1,17 @@
 # Native validation / 原生验证记录
 
+## Build 136 · 2026-12-27 · 20→60 pacing / 三倍插帧节奏
+
+The build 135 window fixture could still pass, but a single lost update could push the measured cadence below 19.5 FPS for a second. Repeated captures competed for drawables with future presentations. Raw pair jitter also reached the presentation clock. One restart had no fresh capture for 847 ms. The cause of that individual pause remains unconfirmed. / 135 版可间歇通过。漏一次更新会让一秒估算跌出准入范围，重复采样提前占用显示缓冲，帧对时间波动也会传给上屏调度。曾观察到重启后 847 毫秒无新输入，单次停顿的原因未完全确定。
+
+Build 136 checks exact repeats before acquiring a drawable, reserves compositor capacity for low-rate Flow, and allows seven capture surfaces above 60.25 Hz. See [pacing rules](FRAME_INTERPOLATION.md). / 136 版提前检查重复画面，低帧率光流为合成器预留缓冲，高刷新窗口采集增加两个缓冲位置。
+
+- Apple M5 Max, 120 Hz, Flow Beta, Force, Follow, MetalFX screen, 0.60. Three consecutive real ScreenCaptureKit fixture runs passed without changing thresholds. Steady means were 59.94, 60.30 and 60.10 FPS. Each passed static/resume and restart with one permitted startup rebuild and none during measurement. / 连续三轮真实测试窗口均通过稳态、静止恢复和来源重启。各轮采样期间均未重建预览。
+- Synthetic 1080p60 at 1512 × 850 pt passed 20→60 and 30→60 in 7/7 windows each. The 3× test observed 139 complete pairs, P95 16.67 ms and MetalFX on all seven source windows. / 合成输入两档各通过 7/7 窗口，三倍插帧上屏间隔 P95 为 16.67 毫秒。
+- Release packaging, local signature verification and 19 regression scripts passed, including 299 Flow image checks, 26 native capture checks and video-only recording. / 发布包、本地签名和 19 组测试通过，未接采集卡，未验证外部音频或 HDMI 游戏延迟。
+
+The first large-window pass skipped 3× due to occlusion, missed one 2× status sample and measured 106.70 FPS (14/30) at 60→120 during concurrent compilation. The serial rerun passed all three gates, including 117.90 FPS (27/30) at 60→120. / 首轮大窗口测试遇遮挡、一次状态缺样和并发编译时的吞吐下降。按原门槛复测通过，不能保证高负载下持续满帧。已备份 135 版，安装并启动 136 版。
+
 ## Build 135 · 2026-12-27 · Game interpolation and access checks / 游戏插帧与权限检查
 
 Local release candidate on Apple M5 Max, 120 Hz. Release build and local signature verification passed. No capture card was connected. / 本地候选包已通过发布构建和本地签名校验，未接采集卡。

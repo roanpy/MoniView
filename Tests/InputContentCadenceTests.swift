@@ -9,6 +9,16 @@ struct InputContentCadenceTests {
     private static let height = 48
 
     static func main() {
+        let regular = Array(repeating: 0.05, count: 17)
+        let missed = regular + [0.1]
+        check(abs((InputContentCadence.recoveredCadence(intervals: missed, repeats: 80) ?? 0) - 20) < 0.001,
+              "One missing update leaves 17 intact intervals at 20 Hz")
+        for invalid in [regular, missed + [0.1], regular + [0.2], Array(repeating: 1.0/19, count: 17) + [0.1]] {
+            check(InputContentCadence.recoveredCadence(intervals: invalid, repeats: 80) == nil,
+                  "No correction without one isolated gap and an otherwise stable 20 Hz cadence")
+        }
+        check(InputContentCadence.recoveredCadence(intervals: missed, repeats: 0) == nil,
+              "Never infer 20 Hz from skipped native frames alone")
         testExactRepeatsAndStaticContent()
         testCadenceNoiseTolerance()
         testDynamic20To30To60()

@@ -155,6 +155,14 @@ enum ContentCadencePolicy {
         return period
     }
 
+    // Keep real PTS for admission and motion. Only the presentation clock of
+    // confirmed 20 Hz content should ignore capture-boundary jitter.
+    static func followsTwentyFPS(measured: Double?, median: Double?, pairPeriod: Double) -> Bool {
+        guard let measured, let median else { return false }
+        return (19.5...20.5).contains(measured) && (19.5...20.5).contains(median)
+            && (0.0375...0.0625).contains(pairPeriod)
+    }
+
     static func presentedPairIsTimely(midpointTime: Double, midpointDeadline: Double,
                                       endpointTime: Double, endpointDeadline: Double, slot: Double,
                                       presentationIntervalP95: Double) -> Bool {
