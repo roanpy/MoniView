@@ -106,13 +106,13 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
     private var previousSkipDuplicates = false
     private var cooldownUntil = 0.0
     private var cooldownReason: String?
-    private var nativeCosts: [Double] = []
+    private var nativeCosts = InterpolationCostWindow()
     /// The first command encodes every generated phase for a pair, so its cost is a batch.
-    private var generationBatchCosts: [Double] = []
+    private var generationBatchCosts = InterpolationCostWindow()
     /// Later generated phases are cached images; their draw commands have presentation cost only.
-    private var generatedPresentationCosts: [Double] = []
+    private var generatedPresentationCosts = InterpolationCostWindow()
     /// GPU-only span of generation batches, published with total processing cost.
-    private var generationBatchGPUCosts: [Double] = []
+    private var generationBatchGPUCosts = InterpolationCostWindow()
     private var calibrationWarmupsRemaining = 2
     private var adaptiveLongEdge: Int?
     /// Measured overload demotes a generated midpoint to the cheap final resize before the
@@ -323,7 +323,10 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
 
     /// A weak target avoids the CADisplayLink -> view retain cycle. NSView's link follows
     /// the actual display across window moves and stops callbacks while hidden.
+    // A retired layer can still receive configuration and screen notifications.
+    // Only the replacement may change the shared status or restart the link.
     func configureInterpolation() {
+        guard !retiringForPresentationFailure else { return }
         let mode = settings.frameInterpolation
         let enabled = settings.enhancementEnabled && mode != .off && FrameInterpolatorSupport.isSupported(mode)
         // Keep the latest adjacent-source reference available; content-rate monitoring
@@ -417,38 +420,11 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         if !queuedFrames.isEmpty || !outstandingPresentations.isEmpty { requestRender() }
         else { requestRenderIfStateChanged() }
     }
-    private func p95(_ values: [Double]) -> Double? {
-        guard !values.isEmpty else { return nil }
-        let sorted = values.sorted(); return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
-    }
-
-    /// Cost samples worth acting on. The first commands after a switch carry session
-    /// warm-up; acting on one of them put the pipeline straight into a cooldown.
-    private static let minimumCostSamples = 6
-    /// Past this many samples the estimate is considered steady and P95 takes over.
-    private static let steadyStateSamples = 16
-
-    /// Median while the sample set is still small, so one warm-up outlier cannot decide
-    /// admission and stall interpolation for the whole cooldown window.
-    private func admissionCost(_ values: [Double]) -> Double? {
-        guard values.count >= Self.minimumCostSamples else { return nil }
-        let sorted = values.sorted()
-        // Median only while the set is small, where one warm-up outlier would otherwise
-        // decide. Once enough samples exist the tail is real information, so switch to
-        // P95 exactly like the displayed figure.
-        guard values.count >= Self.steadyStateSamples else { return sorted[sorted.count / 2] }
-        return sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.95))]
-    }
-
-    private func estimatedCost(_ values: [Double]) -> Double? {
-        admissionCost(values) ?? p95(values)
-    }
-
     private func estimatedPairCost(phases: [Double]) -> Double? {
         guard !phases.isEmpty,
-              let generation = estimatedCost(generationBatchCosts),
-              let source = estimatedCost(nativeCosts) else { return nil }
-        let subsequent = phases.count > 1 ? estimatedCost(generatedPresentationCosts) : nil
+              let generation = generationBatchCosts.estimate,
+              let source = nativeCosts.estimate else { return nil }
+        let subsequent = phases.count > 1 ? generatedPresentationCosts.estimate : nil
         return FrameInterpolationPolicy.pairCost(generationBatch: generation,
             subsequentPresentation: subsequent, sourceEndpoint: source,
             generatedPhaseCount: phases.count)
@@ -493,7 +469,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
 
     private func recordComfortablePresentedPair(slot: Double) {
         guard slot.isFinite, slot > 0, adaptiveLongEdge != nil || midpointSpatialDemoted,
-              let midpointCost = p95(generationBatchCosts), midpointCost <= slot * 0.55 else {
+              let midpointCost = generationBatchCosts.p95, midpointCost <= slot * 0.55 else {
             comfortableMidpoints = 0
             return
         }
@@ -558,7 +534,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         // Initial calibration and pipeline warm-up are not steady throughput evidence.
         // Require the same settled batch history used by P95 admission before cadence alone
         // can demote; otherwise one startup retry can leave a comfortable 30→60 run cheap.
-        if generationBatchCosts.count >= Self.steadyStateSamples,
+        if generationBatchCosts.steady,
            intervalRatios.count >= 8, mean > (atRefreshLimit ? 1.05 : 1.20) {
             midpointSpatialDemoted = true
         }
@@ -573,6 +549,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         }
     }
     private func resetInterpolationForDisplay() {
+        guard !retiringForPresentationFailure else { return }
         adaptiveLongEdge = nil; interpolationDimensions = nil
         midpointSpatialDemoted = false; lastMidpointRestoreAt = 0; lastAcceptedPresentationAt = 0; lastPairSlot = 0; intervalRatios.removeAll()
         presentationEpoch &+= 1; presentedMidpoint = nil
@@ -632,6 +609,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        guard !retiringForPresentationFailure else { return }
         queuedFrames.removeAll()
         frames.setActiveMultiplier(nil)
         // The new output size is a new render configuration: the previous one's presentations
@@ -1237,9 +1215,9 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     activePresentationSlot = pair.period * (phaseFractions.first ?? 0)
                     // Admission uses the sample-gated estimate. The first generation sample
                     // covers the whole flow batch; a second history holds cached-phase draws.
-                    let generationCost = admissionCost(generationBatchCosts)
-                    let subsequentCost = phaseFractions.count > 1 ? admissionCost(generatedPresentationCosts) : nil
-                    let sourceCost = admissionCost(nativeCosts)
+                    let generationCost = generationBatchCosts.admission
+                    let subsequentCost = phaseFractions.count > 1 ? generatedPresentationCosts.admission : nil
+                    let sourceCost = nativeCosts.admission
                     let hasCompleteCosts = generationCost != nil && sourceCost != nil
                         && (phaseFractions.count == 1 || subsequentCost != nil)
                     let pairFits = hasCompleteCosts && FrameInterpolationPolicy.costsFit(
@@ -1262,7 +1240,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     if settings.frameInterpolation == .flowBlend {
                         // A slow CPU prefix cannot spend the GPU time that is still ahead.
                         // GPU samples are milliseconds; total processing samples are seconds.
-                        let gpuRemaining = admissionCost(generationBatchGPUCosts).map { $0 / 1000 } ?? 0.002
+                        let gpuRemaining = generationBatchGPUCosts.admission.map { $0 / 1000 } ?? 0.002
                         earliest = max(planningNow + gpuRemaining,
                                        encodingStarted + (generationCost ?? 0.002))
                     } else {
@@ -1636,13 +1614,7 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         if let time = presentationTime { command.present(drawable, atTime: time) }
         else { command.present(drawable) }
         lastPresentationTime = presentationTime ?? CACurrentMediaTime()
-        do {
-            let delay = max(0.26, (presentationTime ?? CACurrentMediaTime()) - CACurrentMediaTime() + 0.26)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                guard let self, self.outstandingPresentations[token] != nil else { return }
-                self.requestRender()
-            }
-        }
+        scheduleFrameWatchdog()
         if !generatedMidpoint, let time = presentationTime {
             scheduledSourceUntil = time; awaitingSourcePresentation = (sequence, time)
         }
@@ -1735,14 +1707,14 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                             self.calibrationWarmupsRemaining -= 1
                             self.publishCaption(preparing: "插帧准备中")
                         } else if wasGenerationBatch {
-                            self.generationBatchCosts.append(cost); self.generationBatchCosts = Array(self.generationBatchCosts.suffix(32))
-                            self.generationBatchGPUCosts.append(gpuMS); self.generationBatchGPUCosts = Array(self.generationBatchGPUCosts.suffix(32))
-                            if let gpuP95 = self.p95(self.generationBatchGPUCosts) { frameStore.setInterpolationGPUCost(milliseconds: gpuP95) }
+                            self.generationBatchCosts.append(cost)
+                            self.generationBatchGPUCosts.append(gpuMS)
+                            if let gpuP95 = self.generationBatchGPUCosts.p95 { frameStore.setInterpolationGPUCost(milliseconds: gpuP95) }
                         } else if wasMidpoint {
-                            self.generatedPresentationCosts.append(cost); self.generatedPresentationCosts = Array(self.generatedPresentationCosts.suffix(32))
+                            self.generatedPresentationCosts.append(cost)
                         } else {
                             if wasEndpoint || shouldMeasure {
-                                self.nativeCosts.append(cost); self.nativeCosts = Array(self.nativeCosts.suffix(32))
+                                self.nativeCosts.append(cost)
                             }
                         }
                         if let pairCost = self.estimatedPairCost(phases: phasesForCost), costPairPeriod > 0 {
@@ -1753,12 +1725,12 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     // Wait for enough steady-state samples before judging cost: the commands
                     // right after a switch carry warm-up and must not trigger cooldown.
                     let measuredCost = wasGenerationBatch
-                        ? self.admissionCost(self.generationBatchCosts)
-                        : (wasMidpoint ? self.admissionCost(self.generatedPresentationCosts) : self.admissionCost(self.nativeCosts))
-                    let generationForBudget = self.admissionCost(self.generationBatchCosts)
+                        ? self.generationBatchCosts.admission
+                        : (wasMidpoint ? self.generatedPresentationCosts.admission : self.nativeCosts.admission)
+                    let generationForBudget = self.generationBatchCosts.admission
                     let presentationForBudget = phasesForCost.count > 1
-                        ? self.admissionCost(self.generatedPresentationCosts) : nil
-                    let sourceForBudget = self.admissionCost(self.nativeCosts)
+                        ? self.generatedPresentationCosts.admission : nil
+                    let sourceForBudget = self.nativeCosts.admission
                     let hasCompleteBudget = !phasesForCost.isEmpty && generationForBudget != nil && sourceForBudget != nil
                         && (phasesForCost.count <= 1 || presentationForBudget != nil)
                     var pairOverBudget = hasCompleteBudget && !FrameInterpolationPolicy.costsFit(
@@ -1772,9 +1744,9 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     // Missing endpoint/cached-phase history cannot erase a known batch
                     // that already exceeds the whole period. Unknown components count as zero
                     // only to form a lower bound; they never cancel measured work.
-                    let knownGenerationCost: Double = self.estimatedCost(self.generationBatchCosts) ?? 0
-                    let knownEndpointCost: Double = self.estimatedCost(self.nativeCosts) ?? 0
-                    let knownCachedCost: Double = self.estimatedCost(self.generatedPresentationCosts) ?? 0
+                    let knownGenerationCost: Double = self.generationBatchCosts.estimate ?? 0
+                    let knownEndpointCost: Double = self.nativeCosts.estimate ?? 0
+                    let knownCachedCost: Double = self.generatedPresentationCosts.estimate ?? 0
                     let cachedPhaseCount = Double(max(0, phasesForCost.count - 1))
                     let knownPairCost = knownGenerationCost + knownEndpointCost + cachedPhaseCount * knownCachedCost
                     var fullPairOverBudget = costPairPeriod > 0 && knownPairCost > costPairPeriod
@@ -1949,6 +1921,30 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
         command.commit()
         forceDraw = false
         frames.setPreviewState("no-input")
+    }
+
+    // Normal frame submissions share one wakeup. A completed token may
+    // disappear before it fires, so inspect the live deadlines on each wake.
+    // Blank retries and visibility extensions retain their own deadlines.
+    private var frameWatchdogArmed = false
+    private func scheduleFrameWatchdog() {
+        guard !frameWatchdogArmed, !retiringForPresentationFailure,
+              let deadline = outstandingPresentations.values.map(\.deadline).min() else { return }
+        // A visibility extension can move older deadlines beyond a new
+        // submission. Never sleep longer than a fresh token’s grace period.
+        let delay = min(0.26, max(0, deadline + 0.26 - CACurrentMediaTime()))
+        frameWatchdogArmed = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.frameWatchdogArmed = false
+            let now = CACurrentMediaTime()
+            if self.outstandingPresentations.values.contains(where: { now >= $0.deadline + 0.25 }) {
+                // GPU completion and window visibility also request a render.
+                self.requestRender()
+            } else {
+                self.scheduleFrameWatchdog()
+            }
+        }
     }
 
     /// Wakes the renderer for the blank's own deadline. The display link only runs while

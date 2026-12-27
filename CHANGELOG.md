@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased / 未发布
+- Reuse preview cost statistics, coalesce frame timeout checks and prevent retired views from overwriting recovery status. / 复用预览耗时统计，合并上屏超时检查，避免旧预览层覆盖恢复提示。
 - Stabilize 20→60 Flow presentation with repeated input, skip duplicate draws before drawable acquisition and preserve real timestamps for motion and gap checks. / 改善重复采样下的 20→60 光流上屏节奏，提前跳过重复画面，保留真实时间戳判断运动和断帧。
 - Add per-input access checks and optional folder testing. Improve Flow Beta pan tracking and protection of fixed HUD strokes, with a content-cadence suggestion for repeated input. / 新增按输入分类的权限检查和可选保存目录测试。光流 Beta 加强平移跟踪和固定准星保护，采集含重复帧时可提示跟随内容帧率。
 - Add labeled preview controls, panel shortcuts and source recovery actions. Separate incoming, presented source, generated and output rates. Keep window recording available after rapid source changes. / 预览工具栏增加文字、面板快捷键和来源恢复操作。分开显示采集、上屏源帧、生成和输出帧率。修复快速切换来源后窗口无法录制的问题。

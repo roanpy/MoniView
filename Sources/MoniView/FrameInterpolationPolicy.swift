@@ -322,3 +322,41 @@ enum FrameInterpolationPolicy {
     }
 
 }
+
+/// Renderer-local rolling costs. Only a new observation changes the percentiles.
+/// Reuse both arrays and keep reads independent of sample count.
+struct InterpolationCostWindow {
+    private static let capacity = 32
+    private var samples: [Double] = []
+    private var ordered: [Double] = []
+    private var next = 0
+
+    var steady: Bool { samples.count >= 16 }
+    var p95: Double? {
+        guard !ordered.isEmpty else { return nil }
+        return ordered[Int(Double(ordered.count) * 0.95)]
+    }
+    var admission: Double? {
+        guard ordered.count >= 6 else { return nil }
+        return steady ? p95 : ordered[ordered.count / 2]
+    }
+    var estimate: Double? { admission ?? p95 }
+
+    mutating func append(_ cost: Double) {
+        if samples.count == Self.capacity {
+            samples[next] = cost
+            next = (next + 1) % Self.capacity
+        } else {
+            samples.append(cost)
+        }
+        ordered.removeAll(keepingCapacity: true)
+        ordered.append(contentsOf: samples)
+        ordered.sort()
+    }
+
+    mutating func removeAll() {
+        samples.removeAll(keepingCapacity: true)
+        ordered.removeAll(keepingCapacity: true)
+        next = 0
+    }
+}

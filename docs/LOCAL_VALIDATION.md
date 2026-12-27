@@ -1,5 +1,16 @@
 # Native validation / 原生验证记录
 
+## Build 137 · 2026-12-27 · Preview overhead and recovery / 预览开销与恢复
+
+Regular presentations share one deadline check per renderer. Blanks keep their independent retry deadlines. A retired view ignores configuration and display changes so it cannot overwrite the recovery status. The new rolling cost window sorts only on writes and preserves the 32-sample limit, six-sample admission, median warm-up and P95 from sample 16. / 普通上屏共用超时检查，清屏保留独立重试。已退出的预览层忽略配置及显示变化。耗时统计按写入更新，保持原采样窗口和判定规则。
+
+- 607 policy checks included 212 comparisons against the previous rolling calculation. A local optimized Swift microbenchmark of 100,000 updates with three statistic reads per update took 71.0–71.7 ms before and 22.6–24.1 ms after, with equal sums. / 策略测试中新增 212 项对照。微基准仅衡量统计开销，不能推算整机帧率、功耗或输入延迟。
+- 19 regression scripts passed including 299 Flow image checks, 26 real window capture checks and video-only recording. / 19 组脚本通过，覆盖光流图像、真实窗口采集和无卡纯视频录制。未测外部音频、采集卡或 HDMI 延迟。
+
+- The blank-loss probe exposed a stale “Off” status. After the fix both fault probes passed, including an extra configuration callback to the retired view. / 清屏回调丢失时曾误报关闭。修复后清屏及普通上屏回调丢失测试均通过，已增加旧视图重新配置断言。
+- 1080p60 synthetic input, Flow Beta, MetalFX screen, strength 0.60 on a 120 Hz M5 Max. Both 20→60 and 30→60 passed 7/7 windows. After excluding occluded trials the strict 60→120 retest passed 28/30 windows at 119.07 FPS, P95 8.33 ms. / 合成输入两档各通过 7/7。遮挡样本未计通过，120 帧复测平均 119.07 FPS，两个窗口未达标。
+- Real window 20→60 passed five of six runs on the final binary. One steady sample produced 35.77 generated FPS against a minimum of 36. The final three runs passed steady, static/resume and restart at steady means of 60.03, 60.10 and 60.12 FPS. / 最终版本六轮真实测试窗口通过五轮。一次生成速率低于门槛，最后三轮连续通过。已保留 136 版回退包并验证 137 版安装和启动。
+
 ## Build 136 · 2026-12-27 · 20→60 pacing / 三倍插帧节奏
 
 The build 135 window fixture could still pass, but a single lost update could push the measured cadence below 19.5 FPS for a second. Repeated captures competed for drawables with future presentations. Raw pair jitter also reached the presentation clock. One restart had no fresh capture for 847 ms. The cause of that individual pause remains unconfirmed. / 135 版可间歇通过。漏一次更新会让一秒估算跌出准入范围，重复采样提前占用显示缓冲，帧对时间波动也会传给上屏调度。曾观察到重启后 847 毫秒无新输入，单次停顿的原因未完全确定。

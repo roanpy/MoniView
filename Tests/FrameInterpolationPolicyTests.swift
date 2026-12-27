@@ -17,6 +17,23 @@ struct FrameInterpolationPolicyTests {
     }
 
     static func main() throws {
+        var costs = InterpolationCostWindow()
+        for cycle in 0..<2 {
+            var history: [Double] = []
+            for index in 0..<105 {
+                let value = Double((index * 17 + cycle) % 23)
+                costs.append(value)
+                history.append(value)
+                let sorted = history.suffix(32).sorted()
+                let tail = sorted[Int(Double(sorted.count) * 0.95)]
+                let admission = sorted.count < 6 ? nil : (sorted.count < 16 ? sorted[sorted.count / 2] : tail)
+                check(costs.p95 == tail && costs.admission == admission &&
+                      costs.estimate == (admission ?? tail) && costs.steady == (sorted.count >= 16),
+                      "Rolling costs match the original warmup, median and P95 at sample \(index)")
+            }
+            costs.removeAll()
+            check(costs.estimate == nil && costs.admission == nil && !costs.steady, "Reset drops old costs")
+        }
         check(!P.defaultEnabled && P.phase == 0.5, "Default off, one midpoint")
         check(P.budgetFraction == 0.9 && P.pairBudgetFraction == 0.9 && P.overloadCooldownSeconds == 2, "Renderer budget constants")
         check(P.costsFit(midpoint: 0.007, source: 0.001, slot: 1/120), "Unequal work fits whole pair and both deadlines")

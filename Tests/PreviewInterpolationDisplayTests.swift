@@ -637,6 +637,8 @@ stats.setEventHandler {
         if tick >= 5 {
             requireFixture(blankWasRetried, "a blank whose presentation callback was lost was never retried")
             requireFixture(recovered, "a blank that never presented did not retire the layer")
+            // Simulate a final update on the old view before SwiftUI replaces it.
+            preview.configureInterpolation()
             requireFixture(frames.currentInterpolationState() == "呈现中断，重建预览",
                            "retiring the layer for an unconfirmed blank left a stale caption: \(frames.currentInterpolationState())")
             print("PASS injected blank-presentation loss: retried from its own deadline and retired after the attempt limit")
