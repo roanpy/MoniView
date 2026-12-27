@@ -2015,7 +2015,11 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
             }
         }
     }
-    func stopRecording() { sessionQueue.async { [weak self] in self?.recorder.stop() } }
+    func stopRecording() {
+        // Waiting for session and writer queues must not lengthen a still window.
+        let stopTime = CMClockGetTime(CMClockGetHostTimeClock())
+        sessionQueue.async { [weak self] in self?.recorder.stop(at: stopTime) }
+    }
 
     /// AppKit delays process termination until MOV finalization completes.
     func finishRecordingBeforeExit(_ completion: @escaping () -> Void) {

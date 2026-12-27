@@ -1,5 +1,12 @@
 # Native validation / 原生验证记录
 
+## Build 140 · 2026-12-28 · Window stop timing / 窗口录制停止时刻
+
+- The recorder now receives the requested stop time before queue handoff. A window gap longer than one nominal frame gets a final picture when the writer is ready. The session boundary also applies when motion just resumed. / 按停止请求时刻收尾，窗口短暂停顿也可补齐，画面刚恢复时同样限制末帧时长。设备录制沿用原有时间轴。
+- Two new tests failed on Build 139. A 0.15 s still clip lasted 0.017 s and a 0.40 s processed clip lasted 0.810 s. Independent H.264 decoding after the fix measured 0.172 s and 0.422 s, each within one nominal frame plus rounding of its measured stop time. / 新增两项回归，修复后独立解码核对总时长，18 个录制场景全部通过。外部采集卡与麦克风未实测。
+- 19 regression scripts passed including 26 real-window checks and video-only recording across source switches. Verified the extracted arm64 ZIP against the installed bundle and retained Build 139. / 19 组常规回归通过，含真实窗口检查和切换来源后的纯视频录制。已验证本地安装和启动，保留 139 回退包。
+- Additional display stress tests remain mixed. 60→120 measured 114.27 FPS (16/30), then 118.19 FPS (27/30). Of seven real-window trials one passed (57.75 FPS), four missed generation or presentation limits and two missed the input-rate prerequisite. / 额外显示压力测试未全通过。真实窗口 20→60 七轮中一轮通过，四轮生成速率或上屏间隔未达标，另两轮输入偏离 20 FPS。未更改插帧策略，未判定根因。
+
 ## Build 139 · 2026-12-28 · Recording boundaries / 录制起止与缓冲释放
 
 - A live first picture previously prevented idle extension. A cached first picture could double the idle interval when the writer inferred its last sample duration. The window writer now bounds the final sample after draining audio. / 实时帧先到也能补齐静止片段，音频排空后限定末帧时长。采集设备不套用窗口时钟。

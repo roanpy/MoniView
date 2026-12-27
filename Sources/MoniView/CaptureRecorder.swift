@@ -145,7 +145,7 @@ final class CaptureRecorder {
     // Only ScreenCaptureKit uses the host clock and can stop delivering pictures
     // while idle. Either a live sample or a cached picture may arrive first.
     private var isWindowRecording = false
-    private var idleSessionEnd: CMTime?
+    private var windowSessionEnd: CMTime?
     private var videoWidth = 0
     private var videoHeight = 0
     private var finishing = false
@@ -582,7 +582,7 @@ final class CaptureRecorder {
         return (droppedVideoSamples, droppedAudioSamples)
     }
 
-    func stop() {
+    func stop(at stopTime: CMTime = CMClockGetTime(CMClockGetHostTimeClock())) {
         lock.lock()
         accepting = false
         stopRequested = true
@@ -609,7 +609,7 @@ final class CaptureRecorder {
                 self.fail(CaptureFailure.message("没有收到视频帧。"), writer: writer, generation: generation)
                 return
             }
-            self.extendLastFrameIfIdle(writer: writer, generation: generation)
+            self.finishWindowTimeline(at: stopTime, writer: writer, generation: generation)
             self.videoInput?.markAsFinished()
             // This wall-clock deadline bounds tail draining, independently of the media budget.
             self.audioDrainDeadline = ProcessInfo.processInfo.systemUptime + 2
@@ -620,12 +620,16 @@ final class CaptureRecorder {
     /// A window that stays unchanged after recording starts delivers no further frames. Repeat
     /// the last picture at the stop instant so the video track covers the recorded interval
     /// instead of ending at the priming frame while audio keeps running.
-    private func extendLastFrameIfIdle(writer: AVAssetWriter, generation: UInt64) {
+    private func finishWindowTimeline(at now: CMTime, writer: AVAssetWriter, generation: UInt64) {
         guard isWindowRecording, isCurrentWriter(writer, generation: generation),
               let buffer = lastVideoBuffer, let last = lastVideoTime else { return }
-        let now = CMClockGetTime(CMClockGetHostTimeClock())
         let gap = CMTimeSubtract(now, last)
-        guard gap.isNumeric, gap.seconds.isFinite, gap.seconds > 0.25 else { return }
+        guard gap.isNumeric, gap.seconds.isFinite else { return }
+        // A processed sample has no explicit duration. Even after motion resumes,
+        // the writer may infer the preceding idle gap as the last frame duration.
+        let frame = CMTime(value: 1, timescale: 60)
+        windowSessionEnd = max(now, CMTimeAdd(last, frame))
+        guard gap > frame else { return }
         guard let input = videoInput, input.isReadyForMoreMediaData else { return }
         switch mode {
         case .processed(let settings):
@@ -654,11 +658,7 @@ final class CaptureRecorder {
                   let sample, input.append(sample) else { return }
             videoCount += 1; lastVideoTime = now
         }
-        // Without a session boundary the writer can infer the entire idle gap
-        // as the duration of this final sample. Keep one 60 Hz window frame.
-        if lastVideoTime == now {
-            idleSessionEnd = CMTimeAdd(now, CMTime(value: 1, timescale: 60))
-        }
+        if lastVideoTime == now { windowSessionEnd = CMTimeAdd(now, frame) }
     }
 
     private func finishWriting(writer: AVAssetWriter, generation: UInt64) {
@@ -668,7 +668,7 @@ final class CaptureRecorder {
         testing.markFinishWritingStarted()
 #endif
         audioInput?.markAsFinished()
-        if let idleSessionEnd { writer.endSession(atSourceTime: idleSessionEnd) }
+        if let windowSessionEnd { writer.endSession(atSourceTime: windowSessionEnd) }
         writer.finishWriting { [weak self] in
             guard let self else { return }
             self.queue.async { [weak self] in
@@ -743,7 +743,7 @@ final class CaptureRecorder {
         lastVideoBuffer = nil
         lastVideoTime = nil
         isWindowRecording = false
-        idleSessionEnd = nil
+        windowSessionEnd = nil
         let callback = completion
         adaptor = nil
         writer = nil; videoInput = nil; audioInput = nil; completion = nil; startTime = nil

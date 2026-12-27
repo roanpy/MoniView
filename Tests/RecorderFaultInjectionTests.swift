@@ -658,6 +658,31 @@ do {
     checkIdleDuration(url, videoTrackPTS(url))
 }
 
+// A brief pause at the end must not disappear. After a long pause, a fresh
+// final sample must not inherit the preceding gap as its own duration.
+for resumed in [false, true] {
+    let name = resumed ? "resumed-stop" : "short-idle"
+    print("Scenario \(resumed ? 18 : 17): \(name)")
+    let recorder = CaptureRecorder()
+    let box = CompletionBox()
+    let url = workRoot.appendingPathComponent(name + ".mov")
+    if resumed { recorder.setPicture(PictureSettings()) }
+    startRecording(recorder, url: url, box: box, audio: false, window: true)
+    let clock = CMClockGetHostTimeClock()
+    let start = CMClockGetTime(clock)
+    recorder.append(makeVideoSample(index: 0, timestamp: start), video: true)
+    Thread.sleep(forTimeInterval: resumed ? 0.4 : 0.15)
+    if resumed {
+        recorder.append(makeVideoSample(index: 1, timestamp: CMClockGetTime(clock)), video: true)
+    }
+    let elapsed = CMTimeSubtract(CMClockGetTime(clock), start).seconds
+    recorder.stop()
+    checkSingleCompletion(box, name)
+    let duration = AVURLAsset(url: url).duration.seconds
+    check(box.firstError == nil && abs(duration - elapsed) < 0.05,
+          "\(name) file follows stop time (\(duration) vs \(elapsed))")
+}
+
 if keepOutputs {
     print("kept synthetic outputs at \(workRoot.path)")
 } else {

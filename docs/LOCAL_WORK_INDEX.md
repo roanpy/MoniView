@@ -1,8 +1,10 @@
 # Local work index / 本地工作索引
 
-更新于 2026-12-28。已安装并启动 Build 139，保留 Build 138 回退包。
+更新于 2026-12-28。已安装并启动 Build 140，保留 Build 139 回退包。
 
 ## 最新证据快照
+
+- [Build 140 本地验证](LOCAL_VALIDATION.md)记录窗口短暂停顿和恢复后停止录制的时长修复，以及尚未稳定的显示压力测试。
 
 - [Build 139 本地验证](LOCAL_VALIDATION.md)记录录制起止、MOV 解码、缓冲释放与窗口测试修正。
 
