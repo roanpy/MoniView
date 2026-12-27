@@ -9,6 +9,10 @@ enum WindowCapturePolicyTests {
     }
 
     static func run() {
+        let untitled = MacWindowOption(id: 1, title: "", applicationName: "Viewer", width: 640, height: 480)
+        check(untitled.displayTitle == "Viewer · 640 × 480 pt", "Show logical size without duplicating app name")
+        let titled = MacWindowOption(id: 2, title: "Preview", applicationName: "Viewer", width: 640, height: 480)
+        check(titled.displayTitle == "Preview — Viewer · 640 × 480 pt", "Preserve window and application names")
         let displays = [
             MacWindowCapturePolicy.Display(id: 11, frame: CGRect(x: 0, y: 0, width: 1920, height: 1080)),
             MacWindowCapturePolicy.Display(id: 22, frame: CGRect(x: 1920, y: 0, width: 2560, height: 1440))

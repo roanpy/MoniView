@@ -12,8 +12,8 @@ struct MacWindowOption: Identifiable, Hashable {
     let width: Int
     let height: Int
     var displayTitle: String {
-        let name = title.isEmpty ? applicationName : title
-        return "\(name) — \(applicationName)"
+        let name = title.isEmpty || title == applicationName ? applicationName : "\(title) — \(applicationName)"
+        return "\(name) · \(width) × \(height) pt"
     }
 }
 
@@ -191,7 +191,8 @@ final class MacWindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        } catch {
+        } catch let error as NSError where error.domain == SCStreamErrorDomain &&
+            error.code == SCStreamError.Code.userDeclined.rawValue {
             throw MacWindowCaptureError.permissionDenied
         }
         let options = content.windows.compactMap { window -> MacWindowOption? in

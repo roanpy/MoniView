@@ -34,11 +34,18 @@ English and Simplified Chinese are bundled locally. macOS selects the interface 
 
 ## Screenshots
 
+![Enhance panel waiting for input in build 134](docs/images/moniview-enhance-en.png)
+
+<details>
+<summary>Earlier live preview and settings with a capture card</summary>
+
 ![MoniView live preview window](docs/images/moniview-window.png)
 
 ![MoniView capture settings](docs/images/moniview-controls.png)
 
 These screenshots show the actual app connected to a Jemdo Video capture card. On-screen values depend on the connected device and are not performance benchmarks.
+
+</details>
 
 ## Build and run
 
@@ -58,17 +65,23 @@ Camera access is requested when a video input is selected; with no eligible USB 
 
 Help → Getting Started provides offline setup and permission-recovery instructions; Help also links to privacy and support.
 
-The bottom buttons are Record, Info, Quality, Color, and Settings. A click on the image closes the open panel.
+With no signal, choose a Mac window or refresh USB sources directly from the preview. Stop recording before changing sources. Leaving window mode clears the window selection. Returning to device mode checks for external USB video inputs again. Built-in and wireless cameras still require manual selection.
 
-Quality, Color and Settings panels gently rise and fade in above the toolbar. Switching keeps the card's bottom edge fixed while its height adjusts, with sequential content fades. The system's Reduce Motion preference removes scaling, movement and animated height changes.
+The toolbar labels each action. Open Enhance, Color or Settings and keep Info open to compare measurements as you adjust the picture. The heading and close button stay visible when scrolling. Switching off enhancement pauses interpolation and remembers its settings. Low latency remains independently adjustable.
+
+Enhance, Color and Settings panels gently rise and fade in above the toolbar. Switching keeps the card's bottom edge fixed while its height adjusts, with sequential content fades. The system's Reduce Motion preference removes scaling, movement and animated height changes.
 
 **Window > Always on Top** keeps the preview above normal windows and remembers the choice across launches. Native full screen temporarily uses the normal window level; leaving full screen restores the saved preference. It does not change Spaces behavior or raise save panels and other app windows.
 
-The brief status line shows the device name, the actual buffer resolution, and the measured FPS. In window mode it sits centered along the top; in full screen it moves to the top left. The detailed info card opens at the top right, and while it is open the brief line is hidden and restored when the card closes. The brief line defaults to hidden and can be enabled with **Show device status** in settings. The enhancement label is separately controlled by **Show enhancement status**, also off by default; existing preferences are preserved.
+Enable **Show device status** for the source, buffer size and measured capture rate. Then enable **Show enhancement status** to include processing details and, during interpolation, output and generated FPS. Hover over the output or open Enhance or Info to check the current target or fallback. Info temporarily replaces the status line. Both settings default to off.
+
+**Output FPS** counts source frames presented plus generated frames presented. Capture FPS counts incoming samples, including repeats. The four counters round independently, so the sum can differ by one.
 
 **画面比例** (Aspect) sets how the image fills the window: **适应画面** (fit) shows the whole image, **填满窗口** (fill) keeps the ratio and crops the overflow, and **拉伸填满** (stretch) fills the window and may distort the ratio.
 
-Shortcuts: `⌘S` save the current frame, `⌘R` record/stop, `⌘⇧M` mute monitoring, `⌘I` show or hide the info card, `⌘,` open settings, `⌃⌘F` or a double-click on the image to toggle native full screen, and `Esc` to close a panel or leave full screen. In full screen, the buttons and cursor hide after three seconds of inactivity and reappear on movement.
+Use `⌘1` for Enhance, `⌘2` for Color, `⌘,` for Settings and `⌘I` for Info. Repeat a shortcut to close that panel. Each press of `Esc` closes the editor first, then Info, then full screen.
+
+Use `⌘S` to save a frame, `⌘R` to start or stop recording and `⌘⇧M` to mute monitoring. Double-click the picture or press `⌃⌘F` to toggle full screen. In full screen, idle controls and the pointer hide after three seconds and return on movement.
 
 ## Save the current frame
 
@@ -149,7 +162,7 @@ Available engines depend on runtime capabilities. Flow Beta uses this app's own 
 
 Enhancement presets are Smoothness (strength 0.60, Match Display bounded to the visible viewport), Quality (0.80, Match Display), and Native enhancement (1.00, Match Display, interpolation off). Smoothness keeps MetalFX enlargement on source frames. A measured presentation shortfall can temporarily reduce only the generated frames' spatial pass; full processing returns after sustained recovery with display headroom. The Flow scheduler uses measured completion cost without an extra fractional-slot reserve. Smoothness and Quality apply complete combinations: enhancement on, their interpolation engine on and force attempts on. Smoothness defaults to capture cadence (Follow off); Quality defaults to distinct content cadence (Follow on). Native enhancement turns interpolation off. Editing any covered control afterwards marks the panel as custom; re-picking a preset reapplies its whole combination. Scaling target remains independent of strength.
 
-Interpolation overload does not reduce source-frame spatial quality: the selected enlargement target and existing low-latency viewport bound stay in effect. Low can reduce midpoint inference resolution; High/Medium retain their advertised limits. Force continues successful deadline-safe attempts without repeatedly pausing and warming up. Actual GPU errors and presentation deadlines still apply. With no generated presentations in the sampled window, the HUD shows the current pause/fallback reason rather than an old interpolation target.
+Interpolation overload does not reduce source-frame spatial quality: the selected enlargement target and existing low-latency viewport bound stay in effect. Low can reduce midpoint inference resolution; High/Medium retain their advertised limits. Force continues successful deadline-safe attempts without repeatedly pausing and warming up. Actual GPU errors and presentation deadlines still apply. If the latest sample has no generated presentations, Enhance and Info hide the old target and show a reason when available.
 
 Capture FPS is independent of the content estimate and interpolation Follow. Follow on pairs distinct content timestamps: a 30 FPS game in 60 FPS capture targets 30×2=60. Follow off pairs capture timestamps and may target 60×2=120, including repeated content; this does not provide 120 unique game frames. Input estimation runs independently of drawing and returns unknown for stale/static evidence. Capture choices never automatically decrease under Follow. This is an estimate, not internal game telemetry.
 

@@ -285,7 +285,7 @@
 
 "采集 %d FPS · %@ 目标 %d" = "Capture %d fps · %@ target %d";
 
-"按内容节奏生成中间帧，自动选择 2× 或支持的 3×；实际输出受屏幕刷新率与处理耗时限制。" = "Generate intermediate frames from the selected cadence, using 2× or supported 3× automatically. Output depends on display refresh rate and processing time.";
+"按所选节奏生成中间帧，自动选择 2× 或支持的 3×。实际输出受屏幕刷新率与处理耗时限制。" = "Generate intermediate frames from the selected cadence, using 2× or supported 3× automatically. Output depends on display refresh rate and processing time.";
 
 "采集档位决定采样上限。识别变化的内容帧率，建议保留 60 帧采集；插帧的跟随开关不会改变采集档位。" = "Capture rate limits detection. Keep 60 fps capture to observe changing content cadence; interpolation follow does not change capture rate.";
 
@@ -357,3 +357,23 @@
 "等待窗口新画面超时，已返回独立预览。" = "Timed out waiting for the resized window picture. Returned to separate preview.";
 "选择本机窗口并设置预览" = "Select a Mac window and configure preview";
 "原应用需要保持打开；窗口预览不会提高原应用帧率。" = "The source app must stay open. Window preview does not increase its own frame rate.";
+
+/* Preview controls */
+"等待输入画面" = "Waiting for input";
+"本次采样未生成新帧" = "No frames generated in the last sample";
+"打开要预览的应用，保持窗口可见。" = "Open the app you want to preview and keep its window visible.";
+"接入 USB 采集卡，或选择 Mac 窗口。窗口预览需要屏幕录制权限。" = "Connect a USB capture device or choose a Mac window. Window preview requires Screen Recording access.";
+"停止" = "Stop";
+"录制" = "Record";
+"信息" = "Info";
+"画质" = "Enhance";
+"色彩" = "Color";
+"关闭面板" = "Close panel";
+"渲染 %d FPS · 采集丢帧 %d" = "Render %d fps · Capture drops %d";
+"恢复监听" = "Unmute monitoring";
+"源帧" = "Source";
+"生成" = "Gen.";
+"输出" = "Output";
+"每秒呈现的源帧和生成帧合计为输出，分别取整可能相差一帧。" = "Output includes source and generated frames presented per second. Rounding can make the sum differ by one.";
+"已暂停增强和插帧，重新开启可恢复设置。" = "Enhancement and interpolation paused. Turn enhancement back on to restore your settings.";
+"开启设备状态后，在顶部显示增强与插帧数据。" = "Enable device status to show enhancement and interpolation in the top bar.";

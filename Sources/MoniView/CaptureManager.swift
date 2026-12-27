@@ -659,6 +659,7 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
     }
     @Published private(set) var macWindowOptions: [MacWindowOption] = []
     @Published private(set) var macWindowStatus: String?
+    @Published private(set) var windowAccessDenied = false
     @Published var selectedMacWindowID: UInt32? {
         didSet {
             guard sourceKind == .macWindow, oldValue != selectedMacWindowID else { return }
@@ -960,8 +961,10 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
             // the new owner and drops its frame instead of refilling the mailbox this clears.
             beginPreviewInput(owner: .device)
             stopMacWindowCapture()
-            selectedVideoID = selectedVideoID ?? Self.automaticVideoDevice(in: Self.devices(.video))?.uniqueID
-            selectVideoDevice(id: selectedVideoID)
+            // Discovery may have changed while monitoring a window. Refresh both the
+            // list and the selection, without implicitly reopening a manual camera.
+            selectedVideoID = nil
+            refreshDevices()
         case .macWindow:
             cameraPermissionPending = false
             permissionDenied = false
@@ -975,9 +978,14 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
             // rather than only in restartMacWindowCapture() also covers enumeration that fails
             // or returns no window at all: those paths never reach a restart, and the device
             // picture and its pair readout would otherwise stay on screen behind the mask.
+            isRunning = false
             beginPreviewInput(owner: .macWindow)
             frames.setInterpolationState(L10n.text("等待窗口画面"))
             videoConfiguration.advance()
+            // Superseded device completions cannot release these recording guards.
+            isSwitchingVideoDevice = false
+            pendingVideoConfiguration = nil
+            resetContentRateObservation()
             sessionQueue.async { [weak self] in
                 guard let self else { return }
                 self.session.beginConfiguration()
@@ -1018,11 +1026,11 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
                 let options = try await MacWindowCapture.availableWindows(excludingBundleID: Bundle.main.bundleIdentifier)
                 // Enumeration may outlive a source switch or the start of a recording.
                 guard self.macWindowRefreshRevision.isCurrent(revision), self.sourceKind == .macWindow, !self.isRecording else { return }
+                self.windowAccessDenied = false
                 self.macWindowOptions = options
                 if self.selectedMacWindowID == nil || !options.contains(where: { $0.id == self.selectedMacWindowID }) {
                     // Never replace a missing source with an unrelated application's window.
-                    self.selectedMacWindowID = nil
-                    self.stopMacWindowCapture()
+                    self.clearWindowSelection()
                     self.macWindowStatus = L10n.text(options.isEmpty ? "没有可选择的窗口" : "选择要显示的窗口")
                 } else {
                     self.macWindowStatus = nil
@@ -1030,13 +1038,24 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
                 }
             } catch {
                 guard self.macWindowRefreshRevision.isCurrent(revision), self.sourceKind == .macWindow, !self.isRecording else { return }
+                if case MacWindowCaptureError.permissionDenied = error {
+                    self.windowAccessDenied = true
+                } else {
+                    self.windowAccessDenied = false
+                }
                 self.macWindowOptions = []
                 // Clean up first: the stop path clears the pending status, so publishing the
                 // reason before it erased the reason the user needs to see.
-                self.stopMacWindowCapture()
+                self.clearWindowSelection()
                 self.macWindowStatus = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
         }
+    }
+
+    private func clearWindowSelection() {
+        // Clearing an existing selection invokes the same stop path through didSet.
+        if selectedMacWindowID != nil { selectedMacWindowID = nil }
+        else { stopMacWindowCapture() }
     }
 
     private func restartMacWindowCapture() {
@@ -1144,6 +1163,11 @@ final class CaptureManager: NSObject, ObservableObject, AVCaptureVideoDataOutput
     private func stopMacWindowCapture() {
         fittedWindowPreview.stop()
         macWindowRefreshRevision.advance()
+        if sourceKind != .macWindow {
+            windowAccessDenied = false
+            macWindowOptions = []
+            selectedMacWindowID = nil
+        }
         macWindowCapture?.stop()
         macWindowCapture = nil
         isMacWindowSourceActive = false

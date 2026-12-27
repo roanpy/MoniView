@@ -32,13 +32,22 @@ func waitFor(_ name: String, timeout: Double = 10, _ condition: () -> Bool) {
     print("PASS \(name)")
 }
 
-guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
-    print("SKIP microphone authorization unavailable; no prompt or pass"); exit(2)
-}
-let audios = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
-let requested = ProcessInfo.processInfo.environment["MONIVIEW_TEST_AUDIO_NAME"] ?? "Jemdo"
-guard let audio = audios.first(where: { $0.localizedName.localizedCaseInsensitiveContains(requested) }) else {
-    print("SKIP requested external audio device unavailable: \(requested)"); exit(2)
+let videoOnly = CommandLine.arguments.dropFirst(2).first == "--video-only"
+let audio: AVCaptureDevice?
+if videoOnly {
+    let videos = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified).devices
+    guard !videos.contains(where: { $0.transportType == 0x75736220 }) else {
+        print("SKIP no-card roundtrip requires disconnecting USB video inputs"); exit(2)
+    }
+    audio = nil
+} else {
+    guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+        print("SKIP microphone authorization unavailable; no prompt or pass"); exit(2)
+    }
+    let audios = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio, position: .unspecified).devices
+    let requested = ProcessInfo.processInfo.environment["MONIVIEW_TEST_AUDIO_NAME"] ?? "Jemdo"
+    audio = audios.first(where: { $0.localizedName.localizedCaseInsensitiveContains(requested) })
+    guard audio != nil else { print("SKIP requested external audio device unavailable"); exit(2) }
 }
 guard CGPreflightScreenCaptureAccess() else {
     print("SKIP screen recording authorization unavailable; no prompt or pass"); exit(2)
@@ -47,7 +56,7 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 640, height: 360),
                       styleMask: [.titled], backing: .buffered, defer: false)
-window.title = "MoniView window + external audio validation"
+window.title = "MoniView window capture validation"
 let view = MovingAudioFixtureView(frame: window.contentLayoutRect)
 window.contentView = view
 window.orderFrontRegardless()
@@ -61,20 +70,31 @@ precondition(Bundle.main.bundleIdentifier != "dev.moniview.app", "Use the indepe
 UserDefaults.standard.removePersistentDomain(forName: testDomain)
 UserDefaults.standard.set(CaptureSourceKind.macWindow.rawValue, forKey: "source.kind")
 UserDefaults.standard.set(window.windowNumber, forKey: "source.windowID")
-UserDefaults.standard.set(audio.uniqueID, forKey: "audio.selection")
+UserDefaults.standard.set(audio?.uniqueID ?? "off", forKey: "audio.selection")
 let manager = CaptureManager(supportedInterpolationQualities: [.flowBlend])
 let counter = AudioDeliveryCounter()
 manager.audioSampleObserverForTesting = { counter.record($0) }
 // Mute the preview so the test does not play a game through the user's speakers.
 // The recorded track must still receive the actual external-device samples.
 manager.setMuted(true)
-waitFor("saved external audio discovered on window-only startup") {
-    manager.audioOptions.contains { $0.id == audio.uniqueID } &&
-    manager.selectedAudioID == audio.uniqueID && manager.audioStatus == "实时监听中"
+if let audio {
+    waitFor("saved external audio discovered on window-only startup") {
+        manager.audioOptions.contains { $0.id == audio.uniqueID } &&
+        manager.selectedAudioID == audio.uniqueID && manager.audioStatus == "实时监听中"
+    }
+    waitFor("window-only session running and delivering audio") {
+        manager.session.isRunning && counter.count > 10
+    }
 }
-waitFor("window-only session running and delivering audio") {
-    manager.session.isRunning && counter.count > 10
+func selectFixtureWindow() {
+    let id = UInt32(window.windowNumber)
+    waitFor("test window is available for explicit selection") {
+        manager.macWindowOptions.contains { $0.id == id }
+    }
+    precondition(manager.selectedMacWindowID == nil, "Never restore a stale window ID")
+    manager.selectedMacWindowID = id
 }
+selectFixtureWindow()
 waitFor("window frames arrive through CaptureManager") {
     manager.frames.latest() != nil && manager.isRunning
 }
@@ -92,7 +112,38 @@ manager.stopRecording()
 waitFor("window recording finalized", timeout: 15) { !manager.isRecording }
 precondition(manager.recordingError == nil, manager.recordingError ?? "recording error")
 precondition(FileManager.default.fileExists(atPath: output.path), "recording missing")
-print("PASS recording finalized with external audio while preview muted; file \(output.path)")
+if videoOnly {
+    manager.sourceKind = .device
+    pump(0.5)
+    precondition(manager.selectedVideoID == nil && manager.session.inputs.isEmpty, "No camera fallback")
+    precondition(manager.selectedMacWindowID == nil && manager.macWindowOptions.isEmpty, "Clear stale window choices")
+    manager.sourceKind = .macWindow
+    selectFixtureWindow()
+    waitFor("explicitly reselected window resumes") { manager.isRunning && manager.frames.latest() != nil }
+    // Invalidate device setup before its completion can return to the main queue.
+    manager.sourceKind = .device
+    manager.sourceKind = .macWindow
+    selectFixtureWindow()
+    waitFor("rapid source roundtrip restores window frames") { manager.isRunning && manager.frames.latest() != nil }
+    let retryURL = output.deletingLastPathComponent().appendingPathComponent("after-switch.mov")
+    manager.startRecording(to: retryURL)
+    waitFor("recording starts after rapid source roundtrip") { manager.isRecording }
+    pump(0.6)
+    manager.stopRecording()
+    waitFor("second window recording finalized", timeout: 15) { !manager.isRecording }
+    precondition(manager.recordingError == nil && FileManager.default.fileExists(atPath: retryURL.path))
+    manager.selectedMacWindowID = nil
+    pump(0.3)
+    precondition(!manager.isRunning && manager.frames.latest() == nil, "Deselecting stops the window")
+    motion.invalidate()
+    window.orderOut(nil)
+    UserDefaults.standard.removePersistentDomain(forName: testDomain)
+    print("PASS no-card roundtrip without camera fallback or audio input")
+    exit(0)
+}
+
+guard let externalAudio = audio else { fatalError("Missing external audio fixture") }
+print("PASS recording finalized with external audio while preview muted")
 
 if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
     let videos = AVCaptureDevice.DiscoverySession(deviceTypes: [.external, .builtInWideAngleCamera], mediaType: .video, position: .unspecified).devices
@@ -104,6 +155,7 @@ if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
         }
         let before = counter.count
         manager.sourceKind = .macWindow
+        selectFixtureWindow()
         waitFor("switch back to window preserves external audio deliveries") {
             manager.session.inputs.count == 1 && manager.session.isRunning && counter.count > before + 10
         }
@@ -112,7 +164,7 @@ if AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
 
 manager.selectAudioDevice(id: "invalid-fixture-device-id")
 waitFor("failed audio selection restores running external input") {
-    manager.selectedAudioID == audio.uniqueID && manager.session.isRunning && manager.statusMessage != nil
+    manager.selectedAudioID == externalAudio.uniqueID && manager.session.isRunning && manager.statusMessage != nil
 }
 manager.selectAudioDevice(id: nil)
 waitFor("audio off stops the empty capture session") {
@@ -125,7 +177,7 @@ precondition(counter.count == stopped, "audio continued while off")
 let videoSequence = manager.frames.latest()?.1 ?? 0
 pump(0.5)
 precondition((manager.frames.latest()?.1 ?? 0) > videoSequence, "audio off stopped the window video stream")
-manager.selectAudioDevice(id: audio.uniqueID)
+manager.selectAudioDevice(id: externalAudio.uniqueID)
 waitFor("audio re-enable restarts delivery without changing the window") {
     manager.session.isRunning && counter.count > stopped + 10
 }

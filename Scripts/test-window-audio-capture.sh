@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+case "$*" in
+  ""|--video-only) ;;
+  *) echo 'Usage: test-window-audio-capture.sh [--video-only]' >&2; exit 1 ;;
+esac
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
@@ -15,12 +19,19 @@ if [ "${MONIVIEW_COMPILE_ONLY:-0}" = "1" ]; then
   printf '%s\n' 'PASS window-audio fixture compile-only; runtime capture was not started'
   exit 0
 fi
-"$WORK/moniview-window-audio-tests" "$WORK/window.mov"
-ffprobe -v error -count_packets -show_entries stream=codec_type,nb_read_packets,start_time,duration \
+"$WORK/moniview-window-audio-tests" "$WORK/window.mov" "$@"
+ffprobe -v error -count_packets -show_entries stream=codec_name,codec_type,nb_read_packets,start_time,duration \
  -of json "$WORK/window.mov" > "$WORK/tracks.json"
-python3 - "$WORK/tracks.json" <<'PY'
+python3 - "$WORK/tracks.json" "$@" <<'PY'
 import json, math, sys
 tracks = {s['codec_type']: s for s in json.load(open(sys.argv[1]))['streams']}
+if sys.argv[2:] == ['--video-only']:
+    assert set(tracks) == {'video'}, tracks
+    video = tracks['video']
+    assert video['codec_name'] == 'h264' and int(video['nb_read_packets']) > 20, video
+    assert math.isfinite(float(video['duration'])) and float(video['duration']) > 1, video
+    print('PASS window video-only recording', video)
+    sys.exit(0)
 assert 'audio' in tracks and 'video' in tracks, tracks
 for kind in ('audio', 'video'):
     assert int(tracks[kind]['nb_read_packets']) > 20, tracks

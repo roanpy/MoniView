@@ -22,6 +22,8 @@ swift build -c release
 open build/MoniView.app
 ```
 
+On macOS, run `./Scripts/test-preview-controls.sh` for panel navigation, source selection and status logic. With Screen Recording access already granted and USB video inputs disconnected, run `./Scripts/test-window-audio-capture.sh --video-only` for window recording and rapid source changes. It needs ffprobe and Python 3. Run the same script without the flag to test external audio separately.
+
 Pure Swift tests can be run separately with `./Scripts/test-audio-buffer.sh` and `./Scripts/test-configuration-revision.sh`. Passing them does not validate AVFoundation, AppKit or GPU behavior. Integration and device acceptance steps are in [the local handoff](docs/LOCAL_AI_HANDOFF.md).
 
 A build-only workflow is available for manual runs and is not triggered on push or pull request. Hardware behavior cannot be covered there, so describe the device and the format you tested against in the pull request.
@@ -53,6 +55,8 @@ swift build -c release
 ./Scripts/build-app.sh
 open build/MoniView.app
 ```
+
+在 macOS 上运行 `./Scripts/test-preview-controls.sh` 检查面板切换、来源选择和状态逻辑。已有录屏权限且未连接 USB 视频输入时，可用 `./Scripts/test-window-audio-capture.sh --video-only` 测试窗口录制和快速切换来源，需要 ffprobe 和 Python 3。外接音频需另行运行不带参数的脚本验证。
 
 纯 Swift 测试可独立执行：`./Scripts/test-audio-buffer.sh`、`./Scripts/test-configuration-revision.sh`。通过这些测试不代表已验证 AVFoundation、AppKit 或 GPU 行为；集成与真机验收步骤见[本地交接说明](docs/LOCAL_AI_HANDOFF.md)。
 

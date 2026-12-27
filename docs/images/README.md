@@ -1,7 +1,8 @@
 # Screenshots
 
-The READMEs reference actual screenshots of MoniView connected to a Jemdo Video capture card. Captions must describe the visible state accurately; no screenshot may contain fabricated values.
+The READMEs show actual MoniView windows. The first image is from the current controls and the older pair shows a connected Jemdo Video capture card. Captions must describe the visible state accurately; no screenshot may contain fabricated values.
 
+- `moniview-enhance-en.png` and `moniview-enhance-zh-Hans.png` show the packaged build 134 with isolated preferences, no input and the Enhance panel open.
 - `moniview-window.png`: live preview with the brief source status line.
 - `moniview-controls.png`: capture settings with aligned controls.
 

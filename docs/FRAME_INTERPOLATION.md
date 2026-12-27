@@ -163,9 +163,9 @@ Content cadence is measured on a bounded serial input observer, independently of
 
 内容节奏由有界输入队列测量，与绘制负载、插帧开关独立；使用原始缓冲与 PTS，缺帧、代际切换和过期读数不作为当前证据。静止画面不能确定游戏引擎帧率。宽容比较用于估计，严格重复证据才跳过画面；估计不得超出测得的采样率。
 
-Follow is now the interpolation basis switch, using the same persisted choice as duplicate skipping. It defaults on when no explicit choice exists. On: pair distinct content timestamps; off: pair capture timestamps. Neither setting changes hardware capture FPS. Keep 60 FPS capture to observe content changing from 30 back to 60. Flow/quality presets enable interpolation and force; Flow defaults Follow off and Quality defaults Follow on; Native enhancement explicitly turns interpolation off. The HUD reports the actual pair basis used by the renderer separately from the estimated content reading.
+Follow is now the interpolation basis switch, using the same persisted choice as duplicate skipping. It defaults on when no explicit choice exists. On: pair distinct content timestamps; off: pair capture timestamps. Neither setting changes hardware capture FPS. Keep 60 FPS capture to observe content changing from 30 back to 60. Flow/quality presets enable interpolation and force; Flow defaults Follow off and Quality defaults Follow on; Native enhancement explicitly turns interpolation off. Enhance and Info show the latest active pair separately from estimated content FPS. When no generated frames were presented in the sample, they suppress the old target. The brief status line keeps the measured output and generated rates in fixed positions.
 
-“跟随内容帧率”与跳过重复画面共用同一个状态；没有明确保存选择时默认开启。开启按不同内容画面的 PTS 配对，关闭按采集 PTS 配对，两者都不更改硬件采集档位。保留 60 帧采集才能观察内容从 30 恢复到 60。流畅／画质预设开启插帧与强制，流畅默认关闭跟随、画质默认开启跟随，原生增强明确关闭插帧；HUD 的实际配对依据与内容估计分开统计。
+“跟随内容帧率”与跳过重复画面共用同一个状态；没有明确保存选择时默认开启。开启按不同内容画面的 PTS 配对，关闭按采集 PTS 配对，两者都不更改硬件采集档位。保留 60 帧采集才能观察内容从 30 恢复到 60。流畅／画质预设开启插帧与强制，流畅默认关闭跟随、画质默认开启跟随，原生增强明确关闭插帧；画质和信息面板将近期有效配对与内容估算分开显示。本次采样没有生成帧上屏时隐藏旧目标。顶部状态条为实际输出和生成帧率预留固定位置。
 
 Integer 3× is selected automatically when appropriate. It does not implement constant 60 FPS for every variable 20–30 FPS sequence: 24/25 may still produce 48/50 FPS on a 60 Hz display. A separately validated target-time-grid resampler is required for that guarantee.
 
