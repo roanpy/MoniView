@@ -1055,7 +1055,9 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
             return ContentCadencePolicy.PairCadenceEvidence(
                 contentFPS: contentFPS,
                 measurementEndPTS: CMTimeGetSeconds(measuredEnd),
-                freshForCurrentEpoch: true)
+                freshForCurrentEpoch: true,
+                repeatedSampling: inputCadenceSnapshot.strictUniqueUpdateCount >= 16 &&
+                    inputCadenceSnapshot.strictRepeatPairCount >= inputCadenceSnapshot.strictUniqueUpdateCount)
         }()
         let inputCadenceReady = inputCadenceEvidence != nil
         let inputCadenceEvidenceMatchesFrame = inputCadenceEvidence != nil
@@ -1184,9 +1186,11 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                     let sortedContentRates = recentContentRates.sorted()
                     let measuredContentMedian = sortedContentRates.isEmpty ? nil
                         : sortedContentRates[sortedContentRates.count / 2]
+                    let repeatedHighRate = (sourceFPS > 0 ? sourceFPS : displayFPS) >= 90 &&
+                        inputCadenceEvidence?.repeatedSampling == true
                     let steadyTwenty = settings.skipsExactDuplicateInterpolation &&
                         ContentCadencePolicy.followsTwentyFPS(measured: inputCadenceEvidence?.contentFPS,
-                            median: measuredContentMedian, pairPeriod: pair.period)
+                            median: measuredContentMedian, pairPeriod: pair.period, repeatedHighRate: repeatedHighRate)
                     let observedContentFPS = measuredContentMedian ?? (1 / medianPairPeriod)
                     let stepContentFPS = settings.skipsExactDuplicateInterpolation
                         ? (steadyTwenty ? 20 : observedContentFPS) : sourceFPS
@@ -1257,7 +1261,11 @@ final class CapturePreviewNSView: MTKView, MTKViewDelegate {
                         // Place deadlines between refresh boundaries. Reserve one
                         // refresh on startup to absorb capture jitter, then keep
                         // the same clock across all three phases.
-                        let anchor = displayTargetTime + (max(0, ceil((earliest - displayTargetTime) / displaySlot)) + 0.5) * displaySlot
+                        // Half a refresh centers the target but provides no full
+                        // refresh of slack. Reserve one on fast repeated streams
+                        // only when establishing a clock, never on each pair.
+                        let reserve = displayFPS >= 100 && repeatedHighRate ? 1.0 : 0
+                        let anchor = displayTargetTime + (max(0, ceil((earliest - displayTargetTime) / displaySlot)) + 0.5 + reserve) * displaySlot
                         target = nextPairSlot >= planningNow && nextPairSlot <= earliest + 2 * slot
                             ? nextPairSlot : anchor
                     } else {

@@ -170,6 +170,31 @@ struct ContentCadencePolicyTests {
               endpointsStrictlyUnique: true) == nil,
               "Unsupported 10 FPS content cannot use fresh evidence to enter the long-pair path")
 
+        // Replay consecutive real SCK pairs. Their sum is 102.265 ms even
+        // though neither interval matched the old per-pair cutoff.
+        func replay(_ period: Double, _ rate: Double, repeats: Bool = true,
+                    unique: Bool = true, fresh: Bool = true, end: Double = 0) -> Double? {
+            ContentCadencePolicy.uniquePairPeriod(previousPTS: 0, currentPTS: period,
+                samplingFPS: 120, contentEvidence: .init(contentFPS: rate, measurementEndPTS: end,
+                    freshForCurrentEpoch: fresh, repeatedSampling: repeats),
+                endpointsStrictlyUnique: unique)
+        }
+        for (period, rate) in [(0.064635, 19.9987), (0.037630, 19.6394), (0.034516, 20.02)] {
+            check(replay(period, rate) == period, "Keep measured PTS across high-rate capture jitter")
+            check(replay(period, rate, repeats: false) == nil, "Require repeated sampling evidence")
+            check(replay(period, rate, unique: false) == nil, "Require unique endpoints")
+            check(replay(period, rate, fresh: false) == nil, "Require fresh evidence")
+            check(replay(period, rate, end: period + 0.001) == nil, "Reject future evidence")
+        }
+        check(!ContentCadencePolicy.followsTwentyFPS(measured: 20, median: 20, pairPeriod: 0.064635),
+              "Normal-rate streams keep their original pacing limits")
+        check(ContentCadencePolicy.followsTwentyFPS(measured: 20, median: 20, pairPeriod: 0.064635,
+                                                    repeatedHighRate: true),
+              "A confirmed high-rate pair retains the 20 FPS presentation clock")
+        check(replay(0.064635, 20, end: -0.1) == nil, "Expired evidence cannot widen the jitter window")
+        for gap in [0.025, 0.075, 0.083, 0.1] {
+            check(replay(gap, 20) == nil, "Do not bridge missing updates or short bursts")
+        }
         for period in [0.043, 0.05, 0.057] {
             check(ContentCadencePolicy.followsTwentyFPS(measured: 19.77, median: 20.08, pairPeriod: period),
                   "Repeated 20 FPS content tolerates a display-boundary offset")

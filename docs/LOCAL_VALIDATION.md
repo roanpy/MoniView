@@ -1,5 +1,13 @@
 # Native validation / 原生验证记录
 
+## Build 141 · 2026-12-28 · Real-window 20→60 / 真实窗口三倍插帧
+
+- Build 140 reproduced a missed generation floor. In a traced failure two consecutive unique intervals of 64.635 and 37.630 ms were both rejected despite measured rates of 19.999 and 19.639 FPS. The old policy failed the timestamp replay. / 复现了实际内容约 20 FPS 时连续两对被拒的问题。两段合计约 102 毫秒，逐对判断导致少生成四帧。
+- At ≥90 Hz with ≥16 strict changes and at least as many exact repeats, fresh 19.5–20.5 FPS evidence can admit unique intervals of 32–68 ms. Motion, capacity and deadlines retain measured timestamps. At ≥100 Hz the three-phase clock reserves one extra refresh on anchoring (about 8.3 ms at 120 Hz). / 新增容差仅用于高频重复采样，保留真实时间戳和断帧保护。只在建立或重建节奏时增加余量，未测端到端延迟。
+- Timing admission alone missed two of three normal trials on resume. With the extra lead, three development runs passed at steady means of 60.22, 59.99 and 60.04 FPS. / 只改帧对判断仍有恢复波动。加入启动余量后开发版连续三轮通过。真实窗口脚本及验收标准未改。
+- All 19 regression scripts passed. Final uninstrumented ScreenCaptureKit fixture (Flow, Force, Follow, MetalFX screen, strength 0.60) passed three consecutive runs, including static, resume and source restart. Steady means were 60.04, 60.16 and 60.23 FPS with 40.14, 40.10 and 40.04 generated FPS. All 21 motion samples reported 16.67 ms P95, with zero out-of-order groups. / 正式代码连续三轮通过，覆盖静止、恢复和重启。21 个运动样本上屏间隔 P95 均为 16.67 毫秒。该结果限于受控 AppKit 窗口，未测外接采集卡、游戏或长时间满载。
+- Synthetic 20→60 and 30→60 passed 7/7 each. Strict 60→120 did not pass (116.17, 115.30 FPS). Ignoring occluded runs, a later battery-powered comparison with concurrent GPU load measured 61.20 FPS on Build 140 and 77.20 FPS on Build 141. This does not isolate a performance difference. / 两档合成回归各通过 7/7。120 帧额外压力测试未通过，电池供电且存在其他负载时两版均未达标。本次按真实窗口 20→60 范围交付，已核对安装包、启动和 140 回退包。
+
 ## Build 140 · 2026-12-28 · Window stop timing / 窗口录制停止时刻
 
 - The recorder now receives the requested stop time before queue handoff. A window gap longer than one nominal frame gets a final picture when the writer is ready. The session boundary also applies when motion just resumed. / 按停止请求时刻收尾，窗口短暂停顿也可补齐，画面刚恢复时同样限制末帧时长。设备录制沿用原有时间轴。

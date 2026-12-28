@@ -112,7 +112,12 @@ enum ContentCadencePolicy {
         let contentFPS: Double
         let measurementEndPTS: Double
         let freshForCurrentEpoch: Bool
+        var repeatedSampling = false
     }
+
+    // On a 120 Hz compositor a nominal six-tick interval can lose or gain
+    // two ticks. Bound the jitter independently of the noisy delivery median.
+    private static let twentyFPSInterval = 0.032...0.068
 
     /// Up to 60.25 Hz sampling, one-to-three-tick pairs use their real PTS interval without a
     /// rolling-estimate veto. Longer periods, and every pair above 60.25 Hz sampling, require
@@ -126,6 +131,15 @@ enum ContentCadencePolicy {
         guard previousPTS.isFinite, currentPTS.isFinite, currentPTS > previousPTS,
               let signalRate = FrameInterpolationPolicy.samplingFPS(samplingFPS) else { return nil }
         let period = currentPTS - previousPTS
+        if signalRate >= 90, endpointsStrictlyUnique,
+           let evidence = contentEvidence, evidence.repeatedSampling,
+           evidence.freshForCurrentEpoch, (19.5...20.5).contains(evidence.contentFPS),
+           evidence.measurementEndPTS.isFinite, evidence.measurementEndPTS <= currentPTS,
+           currentPTS - evidence.measurementEndPTS <= 0.1,
+           twentyFPSInterval.contains(period) {
+            // Do not quantize motion or deadline budgets to the display clock.
+            return period
+        }
         let signalPeriod = 1 / signalRate
         let ticks = period / signalPeriod
         let nearestTicks = ticks.rounded()
@@ -157,10 +171,11 @@ enum ContentCadencePolicy {
 
     // Keep real PTS for admission and motion. Only the presentation clock of
     // confirmed 20 Hz content should ignore capture-boundary jitter.
-    static func followsTwentyFPS(measured: Double?, median: Double?, pairPeriod: Double) -> Bool {
+    static func followsTwentyFPS(measured: Double?, median: Double?, pairPeriod: Double,
+                                 repeatedHighRate: Bool = false) -> Bool {
         guard let measured, let median else { return false }
         return (19.5...20.5).contains(measured) && (19.5...20.5).contains(median)
-            && (0.0375...0.0625).contains(pairPeriod)
+            && (repeatedHighRate ? twentyFPSInterval : 0.0375...0.0625).contains(pairPeriod)
     }
 
     static func presentedPairIsTimely(midpointTime: Double, midpointDeadline: Double,

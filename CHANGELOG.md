@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased / 未发布
+- Keep 20→60 Flow playback on cadence across jittery repeated high-rate captures and reserve one refresh when establishing the three-phase clock. / 高频重复采样下，20→60 光流插帧容忍采集时间戳抖动，建立三倍插帧节奏时增加一次刷新余量。
 - Preserve short pauses and cap the final processed frame when window recording stops immediately after motion resumes. / 窗口录制保留短暂停顿，避免画面恢复后立即停止时末帧时长翻倍。
 - Fix missing and overlong still-window recording tails, reject stale first-frame dimensions and release retained pictures on completion. / 修复静止窗口录制末尾缺失或时长翻倍，阻止尺寸不符的首帧设置录制起点，结束时释放画面缓冲。
 - Cache the rolling presentation P95 and skip redundant cadence checks for scheduled interpolation phases. / 缓存上屏间隔 P95，减少已排程插帧的重复帧率检查。
